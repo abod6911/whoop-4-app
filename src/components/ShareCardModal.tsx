@@ -459,7 +459,7 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center items-center p-0 sm:p-3 bg-black/90 backdrop-blur-md animate-in fade-in"
+      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center items-center p-0 sm:p-3 bg-black/92 animate-in fade-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}

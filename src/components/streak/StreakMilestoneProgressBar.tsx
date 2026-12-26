@@ -49,52 +49,57 @@ export const StreakMilestoneProgressBar: React.FC<StreakMilestoneProgressBarProp
   return (
     <div className={`w-full rounded-2xl bg-white/[0.03] border border-white/5 p-3 select-none ${className}`}>
       {/* Top Labels */}
-      <div className="flex items-center justify-between text-[11px] font-condensed mb-1.5">
-        <div className="flex items-center gap-1.5">
-          <span className="text-zinc-400 font-bold uppercase tracking-wider">
+      <div className="flex items-center justify-between gap-2 text-[11px] font-condensed mb-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-zinc-300 font-bold truncate">
             {isRtl ? bracket.currentTier.nameAr : bracket.currentTier.name}
           </span>
-          <span className="text-zinc-600 font-mono text-[10px]">
+          <span className="text-zinc-500 font-mono text-[10px] shrink-0" dir="ltr">
             ({bracket.bracketMin}d)
           </span>
         </div>
 
         {nextTier && (
-          <div className="flex items-center gap-1 text-[10px] font-mono text-zinc-300">
-            <span className="text-zinc-500">{isRtl ? 'باقي للمستوى القادم:' : 'Next Target:'}</span>
-            <strong className="text-white font-bold px-1.5 py-0.5 rounded bg-white/5 border border-white/10" dir="ltr">
-              {isRtl ? `${bracket.daysRemaining}ي` : `${bracket.daysRemaining}d`}
-            </strong>
+          <div className="flex items-center gap-1.5 text-[10px] font-sans text-zinc-400 shrink-0 whitespace-nowrap">
+            <span>{isRtl ? 'باقي للمستوى القادم' : 'Next target'}</span>
+            <span className="inline-flex items-baseline gap-0.5 text-white font-bold px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08]">
+              <strong className="font-condensed tabular-nums" dir="ltr">{bracket.daysRemaining}</strong>
+              <span className="text-[9px] font-sans text-zinc-400">{isRtl ? 'يوم' : 'd'}</span>
+            </span>
           </div>
         )}
       </div>
 
       {/* Progress Track */}
       <div className="relative w-full h-2 rounded-full bg-black/40 overflow-hidden">
-        {/* Fill bar with gradient and shimmer */}
+        {/* Fill bar with clean gradient (no bloated outer glow) */}
         <div
-          className={`h-full rounded-full transition-all duration-700 bg-gradient-to-r ${tier.colors.progressBarGradient} bg-[length:200%_100%] animate-shimmer relative`}
+          className={`h-full rounded-full transition-all duration-700 bg-gradient-to-r ${tier.colors.progressBarGradient} relative`}
           style={{
             width: `${Math.max(4, Math.min(100, progressPercent))}%`,
-            boxShadow: `0 0 10px ${tier.colors.glowRgba}`,
           }}
         >
-          {/* Leading glowing edge dot */}
+          {/* Leading edge dot */}
           <div
-            className="absolute top-1/2 -right-1 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_#FFFFFF]"
+            className="absolute top-1/2 end-0 -translate-y-1/2 w-2 h-2 rounded-full bg-white"
           />
         </div>
       </div>
 
       {/* Bottom Track Bracket Numbers */}
-      <div className="flex items-center justify-between text-[9px] font-mono text-zinc-500 mt-1.5">
-        <span>{bracket.bracketMin}d</span>
-        <span className="text-zinc-400 font-sans font-medium text-[10px]">
-          {isRtl
-            ? `التقدم نحو ${nextTier?.nameAr || 'المستوى التالي'}: ${progressPercent}%`
-            : `${progressPercent}% towards ${nextTier?.name || 'Next Tier'}`}
+      <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-500 mt-1.5">
+        <span className="font-mono shrink-0" dir="ltr">{bracket.bracketMin}d</span>
+        <span className="inline-flex items-center gap-1.5 text-zinc-400 font-sans font-medium truncate">
+          <span className="truncate">
+            {isRtl
+              ? `التقدم نحو ${nextTier?.nameAr || 'المستوى التالي'}`
+              : `Towards ${nextTier?.name || 'Next Tier'}`}
+          </span>
+          <span className="font-condensed font-bold text-white tabular-nums shrink-0" dir="ltr">
+            {progressPercent}%
+          </span>
         </span>
-        <span>{bracket.bracketTarget}d</span>
+        <span className="font-mono shrink-0" dir="ltr">{bracket.bracketTarget}d</span>
       </div>
     </div>
   );

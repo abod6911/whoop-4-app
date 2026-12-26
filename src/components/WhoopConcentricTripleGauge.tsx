@@ -71,9 +71,9 @@ export const WhoopConcentricTripleGauge: React.FC<WhoopConcentricTripleGaugeProp
           >
             {metrics.recoveryScore !== null ? `${metrics.recoveryScore}%` : '--'}
           </div>
-          <div className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-zinc-400 font-condensed group-hover:text-white transition-colors flex items-center gap-0.5 truncate">
+          <div className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-zinc-400 font-condensed group-hover:text-white transition-colors flex items-center gap-1 max-w-full">
             <span className="truncate">{t('recoveryScore')}</span>
-            <span className="text-[10px] text-zinc-500 shrink-0">{isRtl ? '‹' : '›'}</span>
+            <span className="text-[11px] text-zinc-500 shrink-0 leading-none">{isRtl ? '‹' : '›'}</span>
           </div>
         </motion.button>
 
@@ -84,9 +84,9 @@ export const WhoopConcentricTripleGauge: React.FC<WhoopConcentricTripleGaugeProp
           className="text-start group focus:outline-none pt-0.5 sm:pt-1 max-w-full"
           title="View HRV Details"
         >
-          <div className="text-xl sm:text-2xl font-black font-condensed tracking-tight tabular-nums text-white">
-            {metrics.currentHrv !== null ? metrics.currentHrv : '--'}
-            <span className="text-[11px] sm:text-xs font-sans text-zinc-400 font-medium ml-1">ms</span>
+          <div className="text-xl sm:text-2xl font-black font-condensed tracking-tight tabular-nums text-white inline-flex items-baseline gap-1" dir="ltr">
+            <span>{metrics.currentHrv !== null ? metrics.currentHrv : '--'}</span>
+            <span className="text-[11px] sm:text-xs font-sans text-zinc-400 font-medium">ms</span>
           </div>
           <div className="text-[10px] font-black uppercase tracking-wider text-zinc-500 font-condensed group-hover:text-zinc-300 transition-colors truncate">
             {t('hrv')}
@@ -218,11 +218,11 @@ export const WhoopConcentricTripleGauge: React.FC<WhoopConcentricTripleGaugeProp
           className="text-end group focus:outline-none max-w-full"
           title="View Strain Drill-down"
         >
-          <div className="text-3xl sm:text-4xl font-black font-condensed tracking-tight tabular-nums text-[#00A3FF]">
+          <div className="text-3xl sm:text-4xl font-black font-condensed tracking-tight tabular-nums text-[#00A3FF]" dir="ltr">
             {metrics.dailyStrain > 0 ? metrics.dailyStrain.toFixed(1) : '0.0'}
           </div>
-          <div className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-zinc-400 font-condensed group-hover:text-white transition-colors flex items-center gap-0.5 justify-end truncate">
-            <span className="text-[10px] text-zinc-500 shrink-0">{isRtl ? '›' : '‹'}</span>
+          <div className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-zinc-400 font-condensed group-hover:text-white transition-colors flex items-center gap-1 justify-end max-w-full">
+            <span className="text-[11px] text-zinc-500 shrink-0 leading-none">{isRtl ? '›' : '‹'}</span>
             <span className="truncate">{t('dayStrain')}</span>
           </div>
         </motion.button>

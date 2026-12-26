@@ -8,6 +8,8 @@ import {
   Wind,
   Moon,
   Info,
+  Sparkles,
+  ChevronRight,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -32,6 +34,7 @@ interface RecoveryViewProps {
   settings: UserSettings;
   daysHistory?: DayHistoryRecord[];
   onOpenShareCard?: (type: 'recovery' | 'strain' | 'activity') => void;
+  onOpenCoachChat?: () => void;
 }
 
 export const getRecoveryColor = (score: number | null) => {
@@ -41,10 +44,11 @@ export const getRecoveryColor = (score: number | null) => {
   return '#FF3344';
 };
 
-export const RecoveryView: React.FC<RecoveryViewProps> = ({
+const RecoveryViewComponent: React.FC<RecoveryViewProps> = ({
   metrics,
   daysHistory,
   onOpenShareCard,
+  onOpenCoachChat,
 }) => {
   const { t, isRtl, dayNames } = useLanguage();
   const [shared, setShared] = useState(false);
@@ -223,6 +227,37 @@ export const RecoveryView: React.FC<RecoveryViewProps> = ({
             )}
           </p>
         </div>
+
+        {/* WHOOP Coach Recovery AI Prompt */}
+        {onOpenCoachChat && (
+          <button
+            onClick={() => {
+              hapticMedium();
+              onOpenCoachChat();
+            }}
+            className="mt-3 w-full p-3 rounded-2xl bg-gradient-to-r from-[#00F0FF]/15 via-[#16191E] to-[#16191E] border border-[#00F0FF]/35 hover:border-[#00F0FF]/60 flex items-center justify-between text-start transition-all duration-200 active:scale-[0.98] group cursor-pointer shadow-md"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#00F0FF]/20 border border-[#00F0FF]/40 flex items-center justify-center text-[#00F0FF] group-hover:scale-110 transition-transform">
+                <Sparkles className="w-4 h-4 text-[#00F0FF]" />
+              </div>
+              <div>
+                <div className="text-xs font-black uppercase text-white font-condensed tracking-wide flex items-center gap-1.5">
+                  <span>{isRtl ? 'اسأل مدرب WHOOP عن استشفائك' : 'Ask WHOOP Coach About Recovery'}</span>
+                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#00F0FF]/20 text-[#00F0FF] font-bold">
+                    AI
+                  </span>
+                </div>
+                <div className="text-[10px] text-zinc-300 font-sans">
+                  {isRtl
+                    ? 'اكتشف أسباب قراءة اليوم وكيفية تسريع تعافيك وجاهزيتك'
+                    : 'Get deep clinical breakdown of HRV, vagal tone & restorative habits'}
+                </div>
+              </div>
+            </div>
+            <ChevronRight className={`w-4 h-4 text-zinc-400 group-hover:text-white transition-colors ${isRtl ? 'rotate-180' : ''}`} />
+          </button>
+        )}
       </div>
 
       {/* 2. RECOVERY STATISTICS Rows */}
@@ -304,9 +339,15 @@ export const RecoveryView: React.FC<RecoveryViewProps> = ({
 
         {/* Chart 2: HEART RATE VARIABILITY Line Chart */}
         <div className="p-3.5 sm:p-4 rounded-[20px] sm:rounded-[24px] bg-[#12151A] border border-white/5 space-y-2">
-          <div className="flex items-center justify-between text-xs font-black uppercase font-condensed text-white">
+          <div className="flex items-center justify-between gap-2 text-xs font-black uppercase font-condensed text-white">
             <span>{t('hrv7Days')}</span>
-            <span className="text-[10px] text-[#16EC06] font-mono">{t('baseline')}: {baseline.hrvBaseline} ms</span>
+            <span className="text-[10px] text-[#16EC06] font-mono">
+              {isRtl ? (
+                <>خط أساس الملف: <span dir="ltr">{baseline.hrvBaseline} ms</span></>
+              ) : (
+                `Profile Baseline: ${baseline.hrvBaseline} ms`
+              )}
+            </span>
           </div>
           <div className="h-32 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
@@ -334,9 +375,15 @@ export const RecoveryView: React.FC<RecoveryViewProps> = ({
 
         {/* Chart 3: RESTING HEART RATE Line Chart */}
         <div className="p-3.5 sm:p-4 rounded-[20px] sm:rounded-[24px] bg-[#12151A] border border-white/5 space-y-2">
-          <div className="flex items-center justify-between text-xs font-black uppercase font-condensed text-white">
+          <div className="flex items-center justify-between gap-2 text-xs font-black uppercase font-condensed text-white">
             <span>{t('restingHeartRate')}</span>
-            <span className="text-[10px] text-zinc-400 font-mono">{t('typicalRange')}: {baseline.rhrBaseline} {t('bpm')}</span>
+            <span className="text-[10px] text-zinc-400 font-mono">
+              {isRtl ? (
+                <>خط أساس الملف: <span dir="ltr">{baseline.rhrBaseline} bpm</span></>
+              ) : (
+                `Profile Baseline: ${baseline.rhrBaseline} BPM`
+              )}
+            </span>
           </div>
           <div className="h-32 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
@@ -382,3 +429,5 @@ export const RecoveryView: React.FC<RecoveryViewProps> = ({
     </div>
   );
 };
+
+export const RecoveryView = React.memo(RecoveryViewComponent);

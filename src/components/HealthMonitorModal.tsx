@@ -15,6 +15,8 @@ import {
 import type { LiveMetrics, HealthMonitorMetric, UserSettings, DeviceMetadata } from '../types/whoop';
 import { useLanguage } from '../i18n/LanguageContext';
 import { SheetBackdrop, SheetPanel } from './motion/Sheet';
+import { EcgWave } from './motion/LiveHeartbeat';
+import { biometricEngine } from '../utils/biometricEngine';
 
 interface HealthMonitorModalProps {
   isOpen: boolean;
@@ -117,10 +119,10 @@ export const HealthMonitorModal: React.FC<HealthMonitorModalProps> = ({
         <td><span class="status-badge">${metrics.spO2 !== null ? (isArabic ? 'تشبع ممتاز' : 'Optimal Saturation') : (isArabic ? 'قيد المعايرة' : 'Calibrating')}</span></td>
       </tr>
       <tr>
-        <td><strong>${isArabic ? 'تغير درجة حرارة الجلد' : 'Skin Temperature Delta'}</strong></td>
-        <td>${metrics.skinTempCelsius !== null ? `${metrics.skinTempCelsius >= 0 ? '+' : ''}${metrics.skinTempCelsius.toFixed(1)} Â°C` : (isArabic ? 'قيد المعايرة (--)' : 'Calibrating (--)')}</td>
-        <td>-0.5°C to +0.5°C</td>
-        <td><span class="status-badge">${metrics.skinTempCelsius !== null ? (isArabic ? 'حرارة طبيعية / خط الأساس' : 'Afebrile / Baseline') : (isArabic ? 'قيد المعايرة' : 'Calibrating')}</span></td>
+        <td><strong>${isArabic ? 'درجة حرارة الجلد (WHOOP 4.0)' : 'Skin Temperature (WHOOP 4.0)'}</strong></td>
+        <td>${metrics.skinTempCelsius !== null ? `${metrics.skinTempCelsius.toFixed(1)} °C${metrics.skinTempDelta !== null ? ` (${metrics.skinTempDelta >= 0 ? '+' : ''}${metrics.skinTempDelta.toFixed(1)} °C)` : ''}` : (isArabic ? 'قيد المعايرة (--)' : 'Calibrating (--)')}</td>
+        <td>${(() => { const b = biometricEngine.getSkinTempBaseline(); return b !== null ? `${b.toFixed(1)} °C (±1.0 °C)` : (isArabic ? 'خط الأساس الشخصي (14 يوماً)' : 'Personal 14-day baseline'); })()}</td>
+        <td><span class="status-badge">${metrics.skinTempCelsius !== null ? (metrics.skinTempDelta !== null && Math.abs(metrics.skinTempDelta) > 1.0 ? (isArabic ? 'خارج خط الأساس' : 'Outside Baseline') : (isArabic ? 'ضمن خط الأساس' : 'Within Baseline')) : (isArabic ? 'قيد المعايرة' : 'Calibrating')}</span></td>
       </tr>
     </tbody>
   </table>
@@ -197,6 +199,17 @@ export const HealthMonitorModal: React.FC<HealthMonitorModalProps> = ({
               <Info className="w-3.5 h-3.5 text-zinc-500" />
             </div>
           </div>
+
+          {/* Live Clinical ECG Strip */}
+          <EcgWave
+            bpm={currentBpm}
+            lastRrMs={metrics.lastRR}
+            onWrist={metrics.onWrist}
+            height={88}
+            speedPxPerSec={88}
+            color="#16EC06"
+            showHud
+          />
 
           {/* 6-Card Grid (2 columns) */}
           <div className="grid grid-cols-2 gap-3">
@@ -278,23 +291,23 @@ export const HealthMonitorModal: React.FC<HealthMonitorModalProps> = ({
                 <span>{t('skinTemp')}</span>
               </div>
               <div className="text-2xl font-black font-condensed text-white tabular-nums" dir="ltr">
-                {metrics.skinTempDelta !== null
-                  ? `${metrics.skinTempDelta >= 0 ? '+' : ''}${metrics.skinTempDelta.toFixed(1)}Â°C`
-                  : metrics.skinTempCelsius !== null
-                  ? `${metrics.skinTempCelsius.toFixed(1)}Â°C`
+                {metrics.skinTempCelsius !== null
+                  ? `${metrics.skinTempCelsius.toFixed(1)}°C`
+                  : metrics.skinTempDelta !== null
+                  ? `${metrics.skinTempDelta >= 0 ? '+' : ''}${metrics.skinTempDelta.toFixed(1)}°C`
                   : '--'}
               </div>
-              <div className="flex items-center gap-1.5 text-[10px] font-mono">
+              <div className="flex items-center gap-1.5 text-[10px] font-sans">
                 <span
-                  className={`w-2 h-2 rounded-full ${
-                    metrics.skinTempDelta !== null || metrics.skinTempCelsius !== null
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    metrics.skinTempCelsius !== null || metrics.skinTempDelta !== null
                       ? 'bg-[#16EC06]'
                       : 'bg-zinc-600'
                   }`}
                 />
                 <span
                   className={
-                    metrics.skinTempDelta !== null || metrics.skinTempCelsius !== null
+                    metrics.skinTempCelsius !== null || metrics.skinTempDelta !== null
                       ? 'text-[#16EC06]'
                       : 'text-zinc-500'
                   }
@@ -302,7 +315,7 @@ export const HealthMonitorModal: React.FC<HealthMonitorModalProps> = ({
                   {metrics.skinTempDelta !== null
                     ? `${metrics.skinTempDelta >= 0 ? '+' : ''}${metrics.skinTempDelta.toFixed(1)}° ${isRtl ? 'من الأساس' : 'from baseline'}`
                     : metrics.skinTempCelsius !== null
-                    ? `${isRtl ? 'المعدل الطبيعي: 33.5°' : 'Baseline 33.5°C'}`
+                    ? (isRtl ? 'جاري بناء خط الأساس' : 'Building personal baseline')
                     : t('calibrating')}
                 </span>
               </div>

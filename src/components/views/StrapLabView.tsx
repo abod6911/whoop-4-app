@@ -321,54 +321,12 @@ export const StrapLabView: React.FC<StrapLabViewProps> = ({
 
           <p className="text-[11px] text-zinc-400 font-sans leading-relaxed">
             {isRtl
-              ? 'حقن جلسة تمرين واقعية مستمرة لأكثر من 12 دقيقة مع معدل نبض مرتفع لتوليد بنر الاعتماد الفوري في صفحة اليوم وحفظها في "أنشطة اليوم".'
-              : 'Inject sustained exercise session (>12m) to trigger the WHOOP auto-detection banner and log into Today\'s Activities.'}
+              ? 'يرصد المحرك التمارين تلقائياً من قراءات السوار الحقيقية عند ارتفاع النبض المستمر لأكثر من 12 دقيقة (تم تعطيل أزرار المحاكاة الوهمية).'
+              : 'Automatically detects workouts from genuine strap telemetry after 12+ min of sustained elevation (fake simulations disabled).'}
           </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 font-condensed text-xs font-bold">
-            <button
-              onClick={() => {
-                activityDetectionEngine.simulateDetectedWorkout('Running', 30, 8.5);
-                setCommandFeedback(
-                  isRtl
-                    ? '✓ تم رصد تمرين جري تلقائياً (30 دقيقة • جهد 8.5) - تفقد بنر الاعتماد في الشاشة الرئيسية'
-                    : '✓ Auto-detected Run simulated (30m, 8.5 Strain)'
-                );
-                setTimeout(() => setCommandFeedback(null), 3500);
-              }}
-              className="py-3 px-4 rounded-xl bg-gradient-to-r from-[#FF8A00]/20 via-[#FF3344]/15 to-[#FF8A00]/20 border border-[#FF8A00]/40 hover:border-[#16EC06] text-white flex items-center justify-center gap-2 active:scale-95 transition-all shadow-[0_0_20px_rgba(255,138,0,0.15)] font-black uppercase tracking-wider text-xs font-condensed sm:col-span-2"
-            >
-              <Flame className="w-4 h-4 text-[#FF8A00]" />
-              <span>{isRtl ? 'محاكاة رصد تمرين جري تلقائياً (30 دقيقة • جهد 8.5)' : 'Simulate Auto-Detected Run (30m, 8.5 Strain)'}</span>
-            </button>
-
-            <button
-              onClick={() => {
-                activityDetectionEngine.simulateDetectedWorkout('HIIT', 25, 12.1);
-                setCommandFeedback(isRtl ? '✓ تم رصد تمرين HIIT تلقائياً (25 دقيقة • جهد 12.1)' : '✓ Auto-detected HIIT simulated');
-                setTimeout(() => setCommandFeedback(null), 3500);
-              }}
-              className="py-2.5 px-3 rounded-xl bg-[#16191E] border border-white/10 hover:border-[#FF3344]/40 text-white flex items-center justify-center gap-1.5 active:scale-95 transition-all"
-            >
-              <Activity className="w-3.5 h-3.5 text-[#FF3344]" />
-              <span>{isRtl ? 'تمرين HIIT (جهد 12.1)' : 'HIIT (12.1 Strain)'}</span>
-            </button>
-
-            <button
-              onClick={() => {
-                activityDetectionEngine.simulateDetectedWorkout('Cycling', 45, 11.4);
-                setCommandFeedback(isRtl ? '✓ تم رصد تمرين دراجة تلقائياً (45 دقيقة • جهد 11.4)' : '✓ Auto-detected Cycling simulated');
-                setTimeout(() => setCommandFeedback(null), 3500);
-              }}
-              className="py-2.5 px-3 rounded-xl bg-[#16191E] border border-white/10 hover:border-[#0093E9]/40 text-white flex items-center justify-center gap-1.5 active:scale-95 transition-all"
-            >
-              <Dumbbell className="w-3.5 h-3.5 text-[#0093E9]" />
-              <span>{isRtl ? 'ركوب دراجة (45د)' : 'Cycling (45m)'}</span>
-            </button>
-          </div>
         </div>
 
-        {/* Sleep Simulator & BLE Offline Ingestion Lab */}
+        {/* Sleep Sync & BLE Buffer Status */}
         <div className="p-4 rounded-2xl bg-[#0B0D10] border border-white/5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -376,7 +334,7 @@ export const StrapLabView: React.FC<StrapLabViewProps> = ({
                 <Moon className="w-3.5 h-3.5 text-[#38BDF8]" />
               </div>
               <span className="text-xs font-black uppercase text-white font-condensed tracking-wider">
-                {isRtl ? 'محاكي نوم الليلة الماضية ومزامنة الذاكرة (Sleep Simulator)' : 'Sleep Simulator & Offline Ingestion'}
+                {isRtl ? 'مزامنة ذاكرة النوم من السوار (BLE)' : 'Strap Sleep Buffer Sync'}
               </span>
             </div>
             <span className="text-[10px] font-mono text-[#38BDF8]">
@@ -392,53 +350,11 @@ export const StrapLabView: React.FC<StrapLabViewProps> = ({
 
           <p className="text-[11px] text-zinc-400 font-sans leading-relaxed">
             {isRtl
-              ? 'حقن جلسة نوم واقعية لليلة الماضية (23:15 إلى 07:05، كفاءة 91%، نوم عميق 1h 45m، REM 1h 50m) لإضاءة تبويب النوم ومخطط Hypnogram فوراً.'
-              : 'Inject realistic overnight clinical sleep (23:15 to 07:05, 91% efficiency, Deep 1h 45m, REM 1h 50m) to immediately test and verify Hypnogram.'}
+              ? 'سحب حزم النوم الحقيقية من ذاكرة السوار عند الاتصال (تم إزالة حقن النوم الوهمي). لاستيراد تاريخ النوم المشفر استخدم مزامنة سحابة WHOOP.'
+              : 'Pulls genuine sleep buffer packets from the connected strap (simulated injection disabled). Use WHOOP Cloud Sync for encrypted history.'}
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 font-condensed text-xs font-bold">
-            {/* Primary Morning Catch-up Reconnection Simulation & Offline Sleep Offload */}
-            <button
-              onClick={async () => {
-                setCommandFeedback(isRtl ? 'جاري محاكاة إعادة الاتصال الصباحي وتفريغ ذاكرة نوم السوار...' : 'Simulating morning reconnect & sleep offload...');
-                const ok = await whoopBleEngine.simulateMorningReconnectAndSleepOffload();
-                if (ok) {
-                  setCommandFeedback(
-                    isRtl
-                      ? '✓ تمت محاكاة إعادة الاتصال وتفريغ 7.5 ساعة نوم وتحديث الاستشفاء فوراً'
-                      : '✓ Morning Reconnect & Sleep Offload complete (7.5h sleep & recovery updated)'
-                  );
-                }
-                setTimeout(() => setCommandFeedback(null), 4000);
-              }}
-              className="py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#00A3FF]/25 via-[#16EC06]/20 to-[#00A3FF]/25 border border-[#00A3FF]/50 hover:border-[#16EC06] text-white flex items-center justify-center gap-2 active:scale-95 transition-all shadow-[0_0_20px_rgba(0,163,255,0.25)] font-black uppercase tracking-wider text-xs font-condensed col-span-1 sm:col-span-3 cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4 text-[#00A3FF] animate-spin-slow" />
-              <span>{isRtl ? 'محاكاة إعادة الاتصال الصباحي وتفريغ نوم السوار (7.5h)' : 'Simulate Morning Reconnect & Sleep Offload'}</span>
-            </button>
-
-            <button
-              onClick={() => {
-                sleepEngine.simulateNightSleep({
-                  bedHour: 23,
-                  bedMinute: 15,
-                  wakeHour: 7,
-                  wakeMinute: 5,
-                  rhrBaseline: biometricEngine.getRestingHeartRate() || 56,
-                });
-                setCommandFeedback(
-                  isRtl
-                    ? '✓ تم حقن بيانات النوم وهيكل المراحل (Hypnogram: 7h 50m / 91%)'
-                    : '✓ Simulated sleep injected (7h 50m / 91% eff)'
-                );
-                setTimeout(() => setCommandFeedback(null), 3500);
-              }}
-              className="py-2.5 px-3 rounded-xl bg-[#16191E] border border-[#38BDF8]/30 hover:border-[#38BDF8] text-[#38BDF8] flex items-center justify-center gap-1.5 active:scale-95 transition-all shadow-[0_0_15px_rgba(56,189,248,0.15)]"
-            >
-              <Moon className="w-3.5 h-3.5 text-[#38BDF8]" />
-              <span>{isRtl ? 'حقن بيانات نوم الليلة' : 'Inject Night Sleep'}</span>
-            </button>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 font-condensed text-xs font-bold">
             <button
               onClick={() => handleCommand('Sync Sleep Buffer', () => whoopBleEngine.syncSleepBuffer())}
               className="py-2.5 px-3 rounded-xl bg-[#16191E] border border-white/10 hover:border-[#16EC06]/40 text-white flex items-center justify-center gap-1.5 active:scale-95 transition-all"

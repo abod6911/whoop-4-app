@@ -4,12 +4,12 @@
  * Embedded Health-Tech DSP Step Detection Engine for 3-axis Accelerometer Telemetry.
  * Features:
  *  - Signal Vector Magnitude: SVM = sqrt(x^2 + y^2 + z^2)
- *  - Exponential Moving Average (EMA) smoothing (ALPHA = 0.25)
- *  - Slope transition peak detection (previousSlope > 0 && currentSlope <= 0)
- *  - Acceleration thresholding (>= 1.22 G)
- *  - Physiological refractory window gating (240 ms to 1200 ms: 50 - 250 SPM)
+ *  - Adaptive Exponential Moving Average (EMA) baseline tracking (supports both with-gravity and linear acceleration)
+ *  - Crest Slope transition peak detection (previousSlope > 0 && currentSlope <= 0)
+ *  - Biomechanical thresholding (>= 1.12 G with gravity or >= 0.14 G dynamic motion energy)
+ *  - Physiological refractory window gating & debouncing (220 ms to 1400 ms: 43 - 272 SPM)
  * 
- * Operates purely on raw physical telemetry with zero synthetic tickers or timer intervals.
+ * Operates on physical telemetry with zero synthetic tickers or timer intervals.
  */
 
 export interface AccelSample {
@@ -24,9 +24,10 @@ export class StepDetector {
   private cadence: number = 0; // Steps per minute (SPM)
 
   // Filter & Detection Constants
-  public readonly ALPHA: number = 0.35; // Responsive smoothing factor (prevents over-dampening fast transitions)
-  public readonly MIN_THRESHOLD: number = 1.12; // Relaxed acceleration threshold to capture subtle wrist swings
+  public readonly ALPHA: number = 0.35; // Responsive smoothing factor
+  public readonly MIN_THRESHOLD: number = 1.12; // Acceleration threshold (with gravity)
   public readonly MIN_THRESHOLD_G: number = 1.12; // Backwards-compatibility alias
+  public readonly MIN_DYNAMIC_THRESHOLD: number = 0.14; // Threshold for linear acceleration
   public readonly MIN_STEP_INTERVAL_MS: number = 220; // 220 ms refractory window (~272 SPM sprint ceiling)
   public readonly MIN_REFRACTORY_MS: number = 220; // Backwards-compatibility alias
   public readonly MAX_STEP_INTERVAL_MS: number = 1400; // 1400 ms (~43 SPM slow stroll window)
@@ -34,6 +35,7 @@ export class StepDetector {
 
   // DSP Internal State
   private smoothedSVM: number = 0;
+  private baselineSVM: number = 1.0;
   private previousSmoothedSVM: number = 0;
   private previousSlope: number = 0;
   private isInitialized: boolean = false;
@@ -59,13 +61,17 @@ export class StepDetector {
     // Initial sample bootstrap
     if (!this.isInitialized) {
       this.smoothedSVM = rawSVM;
+      this.baselineSVM = rawSVM > 0.5 ? 1.0 : 0.0;
       this.previousSmoothedSVM = rawSVM;
       this.previousSlope = 0;
       this.isInitialized = true;
       return false;
     }
 
-    // 2. Exponential Moving Average (EMA) smoothing: ALPHA = 0.25
+    // Slowly track baseline (gravity DC component or 0 baseline)
+    this.baselineSVM = 0.03 * rawSVM + 0.97 * this.baselineSVM;
+
+    // 2. Exponential Moving Average (EMA) smoothing
     const currentSmoothed = this.ALPHA * rawSVM + (1 - this.ALPHA) * this.smoothedSVM;
 
     // 3. Slope Transition Peak Detection
@@ -73,13 +79,19 @@ export class StepDetector {
     let stepDetected = false;
 
     // Peak condition: slope transitions from positive (rising) to non-positive (falling/crest)
-    // The previous smoothed sample (this.smoothedSVM) was the crest/peak of the acceleration curve
     if (this.previousSlope > 0 && currentSlope <= 0) {
       const peakMagnitude = this.smoothedSVM;
+      const dynamicMagnitude = Math.abs(peakMagnitude - this.baselineSVM);
 
-      // 4. Acceleration Thresholding (>= 1.22 G)
-      if (peakMagnitude >= this.MIN_THRESHOLD_G) {
-        // 5. Physiological Refractory Window Gating (240 ms to 1200 ms)
+      // 4. Biomechanical Acceleration Thresholding:
+      // Accepts peak if magnitude >= 1.12 G (for gravity-referenced sensors like WHOOP strap)
+      // OR dynamic energy >= 0.14 G (for linear accelerometer sensors)
+      const isAboveThreshold = (this.baselineSVM > 0.5 && peakMagnitude >= this.MIN_THRESHOLD_G) ||
+                                (dynamicMagnitude >= this.MIN_DYNAMIC_THRESHOLD && peakMagnitude >= this.MIN_THRESHOLD_G) ||
+                                (this.baselineSVM <= 0.5 && peakMagnitude >= this.MIN_DYNAMIC_THRESHOLD);
+
+      if (isAboveThreshold) {
+        // 5. Physiological Refractory Window Gating & Debouncing (220 ms to 1400 ms)
         const interval = timestamp - this.lastStepTimestamp;
         const isFirstStep = this.lastStepTimestamp === 0;
         const isRhythmicGait = interval >= this.MIN_REFRACTORY_MS && interval <= this.MAX_REFRACTORY_MS;
@@ -131,7 +143,6 @@ export class StepDetector {
 
   /**
    * Diagnostic manual step trigger for hardware lab or UI testing.
-   * Directly increments cumulative steps and sets realistic walking cadence.
    */
   public recordManualStep(timestamp = Date.now()): void {
     this.steps++;
@@ -165,6 +176,7 @@ export class StepDetector {
     this.steps = 0;
     this.cadence = 0;
     this.smoothedSVM = 0;
+    this.baselineSVM = 1.0;
     this.previousSmoothedSVM = 0;
     this.previousSlope = 0;
     this.isInitialized = false;
@@ -185,7 +197,6 @@ export class StepDetector {
       const last = this.recentStepTimestamps[this.recentStepTimestamps.length - 1];
       const elapsedSec = (last - first) / 1000;
       if (elapsedSec >= 0.4) {
-        // True physiological cadence based on elapsed stride durations
         const stepIntervals = this.recentStepTimestamps.length - 1;
         this.cadence = Math.round((stepIntervals / elapsedSec) * 60);
       }

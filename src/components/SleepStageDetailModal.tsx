@@ -147,12 +147,7 @@ export const SleepStageDetailModal: React.FC<SleepStageDetailModalProps> = ({
             </div>
           </div>
 
-          <button
-            className="w-10 h-10 rounded-full bg-[#16191E] text-zinc-400 hover:text-white flex items-center justify-center active:scale-95 transition-all"
-            aria-label="More options"
-          >
-            <MoreHorizontal className="w-4 h-4" />
-          </button>
+          <div className="w-10 h-10" aria-hidden="true" />
         </div>
 
         {/* Content Body */}

@@ -258,13 +258,14 @@ export const StrengthTrainerModal: React.FC<StrengthTrainerModalProps> = ({
     const now = Date.now();
     const startTime = workoutStartTimeRef.current || now - 45 * 60 * 1000;
     const durationSec = Math.max(60, Math.round((now - startTime) / 1000));
-    const currentHr = metrics.currentHr || 128;
+    const currentHr = metrics.currentHr ?? 0;
 
     const muscularStrain = Math.min(13, Math.sqrt(liveMuscularScore) * 1.8);
-    const cardioStrain = Math.min(9, (durationSec / 1800) * (currentHr / 125) * 4.2);
-    const totalSessionStrain = Math.min(20.5, Math.max(4.2, Number((muscularStrain * 0.65 + cardioStrain * 0.35).toFixed(1))));
+    const cardioStrain = currentHr > 0 ? Math.min(9, (durationSec / 1800) * (currentHr / 125) * 4.2) : 0;
+    const totalSessionStrain = Math.min(20.5, Number((muscularStrain * 0.65 + cardioStrain * 0.35).toFixed(1)));
 
-    const muscularPercentage = Math.round((muscularStrain / (muscularStrain + cardioStrain)) * 100) || 68;
+    const denom = muscularStrain + cardioStrain;
+    const muscularPercentage = denom > 0 ? Math.round((muscularStrain / denom) * 100) : 100;
     const cardioPercentage = 100 - muscularPercentage;
 
     biometricEngine.addMuscularLoad(liveMuscularScore);
@@ -278,12 +279,12 @@ export const StrengthTrainerModal: React.FC<StrengthTrainerModalProps> = ({
       endTime: now,
       durationSec,
       avgHr: currentHr,
-      maxHr: Math.min(195, currentHr + 24),
-      minHr: Math.max(60, currentHr - 35),
+      maxHr: currentHr,
+      minHr: currentHr,
       strain: totalSessionStrain,
-      calories: Math.round((durationSec / 60) * 7.8),
-      avgHrv: metrics.currentHrv || 65,
-      zoneDistribution: { 1: 300, 2: 600, 3: 450, 4: 200, 5: 50 },
+      calories: Math.round((durationSec / 60) * 5.0),
+      avgHrv: metrics.currentHrv ?? 0,
+      zoneDistribution: {},
       dataPoints: [],
       muscularLoad: Number(liveMuscularScore.toFixed(2)),
       totalVolumeKg: Math.round(totalVolumeTonnage),

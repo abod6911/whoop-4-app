@@ -178,7 +178,7 @@ export const WhoopHealthMonitor: React.FC<WhoopHealthMonitorProps> = ({
   if (isModal) {
     if (!isOpen) return null;
     return (
-      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in">
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/90 p-4 animate-in fade-in">
         <div className="w-full max-w-[430px] animate-in slide-in-from-bottom-4">
           {content}
         </div>

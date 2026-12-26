@@ -102,18 +102,24 @@ export const StreakHeroCard: React.FC<StreakHeroCardProps> = ({
         </div>
       )}
 
-      {/* 2. Main Hero Surface Container */}
+      {/* 2. Main Hero Surface Container (matte obsidian + internal radial glow, zero clipped outer shadow) */}
       <div
-        className={`relative rounded-[28px] p-6 overflow-hidden text-center z-10 transition-colors duration-500 ${
-          !isConic ? `border ${tier.colors.heroCardBorder}` : 'border border-white/10'
-        }`}
-        style={{
-          background: `linear-gradient(180deg, ${tier.colors.heroCardBgFrom} 0%, ${tier.colors.heroCardBgVia} 45%, ${tier.colors.heroCardBgTo} 100%)`,
-          boxShadow: `0 0 40px ${tier.colors.glowRgba}`,
-        }}
+        className="relative rounded-[26px] p-6 overflow-hidden text-center z-10 transition-colors duration-500 bg-[#12151A] border border-white/[0.08]"
       >
-        {/* Shimmering Ambient Light Sweep */}
-        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.05] to-transparent bg-[length:200%_100%] animate-shimmer pointer-events-none" />
+        {/* Top hairline accent */}
+        <div
+          className="absolute inset-x-10 top-0 h-px pointer-events-none"
+          style={{
+            background: `linear-gradient(90deg, transparent 0%, ${tier.colors.primary}66 50%, transparent 100%)`,
+          }}
+        />
+        {/* Internal circular radial glow strictly clipped inside rounded corners */}
+        <div
+          className="absolute -top-20 left-1/2 -translate-x-1/2 w-72 h-72 rounded-full pointer-events-none blur-3xl opacity-20"
+          style={{
+            background: `radial-gradient(circle, ${tier.colors.primary} 0%, transparent 70%)`,
+          }}
+        />
 
         {/* 3D Holographic Specular Glare (Tier 8-10) */}
         {tier.holographicCard && (
@@ -133,12 +139,11 @@ export const StreakHeroCard: React.FC<StreakHeroCardProps> = ({
         <div className="relative z-10 flex items-center justify-between gap-2 mb-3">
           {/* Milestone Tier Badge */}
           <div
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-condensed font-black uppercase tracking-wider transition-colors duration-500 border"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-sans font-bold uppercase tracking-wider transition-colors duration-500 border"
             style={{
-              backgroundColor: `${tier.colors.primary}18`,
-              borderColor: `${tier.colors.primary}50`,
+              backgroundColor: `${tier.colors.primary}14`,
+              borderColor: `${tier.colors.primary}38`,
               color: tier.colors.primary,
-              boxShadow: `0 0 10px ${tier.colors.glowRgba}`,
             }}
           >
             <Zap className="w-3 h-3 fill-current" />
@@ -199,11 +204,12 @@ export const StreakHeroCard: React.FC<StreakHeroCardProps> = ({
           </span>
 
           {nextMilestoneDaysRemaining !== undefined && nextMilestoneDaysRemaining > 0 && (
-            <span className="text-[10px] font-mono text-zinc-400 bg-white/5 px-2.5 py-0.5 rounded-full border border-white/5 whitespace-nowrap">
-              <span className="text-zinc-500">{isRtl ? 'المحطة القادمة:' : 'Next Milestone:'}</span>{' '}
-              <strong className="text-white font-bold" dir="ltr">
-                {isRtl ? `${nextMilestoneDaysRemaining}ي` : `${nextMilestoneDaysRemaining}d`}
+            <span className="inline-flex items-center gap-1 text-[10px] font-sans text-zinc-400 bg-white/[0.04] px-2.5 py-0.5 rounded-full border border-white/[0.07] whitespace-nowrap">
+              <span className="text-zinc-500">{isRtl ? 'المحطة القادمة' : 'Next Milestone'}</span>
+              <strong className="text-white font-condensed font-bold tabular-nums" dir="ltr">
+                {nextMilestoneDaysRemaining}
               </strong>
+              <span className="text-zinc-400">{isRtl ? 'يوم' : 'd'}</span>
             </span>
           )}
         </div>

@@ -87,14 +87,8 @@ export const StreakModal: React.FC<StreakModalProps> = ({ isOpen, onClose }) => 
         {/* Top Header */}
         <div className="pt-5 px-6 pb-3 flex items-center justify-between flex-shrink-0 border-b border-white/5 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors"
-              style={{
-                backgroundColor: `${activeTier.colors.primary}20`,
-                boxShadow: `0 0 10px ${activeTier.colors.glowRgba}`,
-              }}
-            >
-              <StreakFlameEmblem tier={activeTier} size={26} />
+            <div className="w-9 h-9 rounded-full bg-white/[0.04] border border-white/[0.08] flex items-center justify-center flex-shrink-0">
+              <StreakFlameEmblem tier={activeTier} size={24} />
             </div>
             <div className="min-w-0">
               <div className="text-xs font-black uppercase tracking-[0.14em] text-white font-condensed truncate">

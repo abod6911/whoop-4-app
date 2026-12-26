@@ -19,8 +19,6 @@ export const ImuDiagnosticHud: React.FC<ImuDiagnosticHudProps> = ({
   const { isRtl } = useLanguage();
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [diag, setDiag] = useState<ImuDiagnosticTelemetry>(() => whoopBleEngine.getImuDiagnostic());
-  const [isTestPulsing, setIsTestPulsing] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = whoopBleEngine.onImuDiagnostic((telemetry) => {
@@ -28,14 +26,6 @@ export const ImuDiagnosticHud: React.FC<ImuDiagnosticHudProps> = ({
     });
     return unsub;
   }, []);
-
-  const handleManualTestStep = () => {
-    setIsTestPulsing(true);
-    whoopBleEngine.testLiveStepPacket();
-    setFeedback(isRtl ? '✓ خطوة اختبار (+1)' : '✓ Test Step (+1)');
-    setTimeout(() => setIsTestPulsing(false), 500);
-    setTimeout(() => setFeedback(null), 2500);
-  };
 
   const isAboveThreshold = diag.currentMag >= diag.threshold;
   const magPercentage = Math.min(100, Math.max(0, (diag.currentMag / (diag.threshold * 1.5)) * 100));
@@ -82,11 +72,6 @@ export const ImuDiagnosticHud: React.FC<ImuDiagnosticHudProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {feedback && (
-            <span className="text-[10px] font-condensed font-bold text-[#16EC06] animate-pulse hidden sm:inline">
-              {feedback}
-            </span>
-          )}
           {isCollapsible && (
             <button
               onClick={() => setIsExpanded(!isExpanded)}
@@ -196,11 +181,11 @@ export const ImuDiagnosticHud: React.FC<ImuDiagnosticHudProps> = ({
 
             {/* Acceleration Magnitude Progress Gauge */}
             <div className="p-3 rounded-xl bg-[#090B0E] border border-white/5 space-y-2">
-              <div className="flex items-center justify-between text-[10px] font-mono">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono">
                 <span className="text-zinc-400 font-bold uppercase font-condensed">
                   {isRtl ? 'مؤشر التسارع الحي مقابل عتبة الخطوة (1.12G)' : 'Live Vector Magnitude vs Peak Gate (1.12 G)'}
                 </span>
-                <span className="text-zinc-300">
+                <span className="text-zinc-300 whitespace-nowrap" dir="ltr">
                   {diag.currentMag.toFixed(3)} G / 1.68 G Max
                 </span>
               </div>
@@ -228,30 +213,6 @@ export const ImuDiagnosticHud: React.FC<ImuDiagnosticHudProps> = ({
                 <span className="text-white font-bold">▲ 1.12 G Threshold</span>
                 <span>1.68 G+</span>
               </div>
-            </div>
-
-            {/* Test Step Action Bar */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-1">
-              <div className="text-[11px] text-zinc-400 font-sans flex items-center gap-1.5 self-start sm:self-center">
-                <Zap className="w-3.5 h-3.5 text-[#FFDE00]" />
-                <span>
-                  {isRtl
-                    ? 'اختبار حلقة التفاعل الفوري في واجهة المستخدم (DSP StepDetector → UI State)'
-                    : 'Instant pipeline verification: Triggers DSP step & validates end-to-end UI reactivity'}
-                </span>
-              </div>
-
-              <button
-                onClick={handleManualTestStep}
-                className={`w-full sm:w-auto px-4 py-2.5 rounded-xl font-condensed font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg active:scale-95 ${
-                  isTestPulsing
-                    ? 'bg-[#16EC06] text-black shadow-[#16EC06]/40 scale-105'
-                    : 'bg-gradient-to-r from-[#00F0FF] to-[#0093E9] text-black hover:opacity-90 shadow-cyan-500/20'
-                }`}
-              >
-                <Footprints className="w-4 h-4" />
-                <span>{isRtl ? 'فحص خطوة تجريبية (+1)' : 'Test Step (+1)'}</span>
-              </button>
             </div>
           </motion.div>
         )}

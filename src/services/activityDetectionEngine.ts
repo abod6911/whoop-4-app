@@ -133,7 +133,7 @@ export class ActivityDetectionEngine {
     const sample: ActivitySample = {
       timestamp,
       hr: bpm,
-      hrv: hrv || 40,
+      hrv: hrv ?? 0,
       cadence,
       motionIntensity,
     };

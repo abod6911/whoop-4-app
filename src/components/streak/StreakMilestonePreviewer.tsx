@@ -81,14 +81,14 @@ export const StreakMilestonePreviewer: React.FC<StreakMilestonePreviewerProps> =
       {/* Scrubber Pills Strip */}
       {isExpanded && (
         <div className="pt-1.5 border-t border-white/5">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-0.5 pe-4">
             {/* 1. Live Button */}
             <button
               onClick={() => handleSelect(null)}
-              className={`flex-shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-mono font-bold flex items-center gap-1.5 transition-all ${
+              className={`flex-shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-sans font-bold flex items-center gap-1.5 transition-all border ${
                 !isPreviewing
-                  ? 'bg-[#16EC06]/20 border border-[#16EC06] text-[#16EC06] shadow-[0_0_12px_rgba(22,236,6,0.3)] scale-[1.03]'
-                  : 'bg-white/5 border border-white/5 text-zinc-400 hover:text-white hover:bg-white/10'
+                  ? 'bg-[#16EC06]/15 border-[#16EC06]/60 text-[#16EC06]'
+                  : 'bg-white/[0.04] border-white/[0.06] text-zinc-400 hover:text-white hover:bg-white/[0.08]'
               }`}
             >
               <span
@@ -96,7 +96,15 @@ export const StreakMilestonePreviewer: React.FC<StreakMilestonePreviewerProps> =
                   !isPreviewing ? 'bg-[#16EC06] animate-pulse' : 'bg-zinc-600'
                 }`}
               />
-              <span>{isRtl ? `مباشر (${realStreakDays}ي)` : `LIVE (${realStreakDays}d)`}</span>
+              {isRtl ? (
+                <span className="inline-flex items-center gap-1">
+                  <span>مباشر</span>
+                  <span className="font-condensed tabular-nums" dir="ltr">{realStreakDays}</span>
+                  <span>يوم</span>
+                </span>
+              ) : (
+                <span dir="ltr">LIVE ({realStreakDays}d)</span>
+              )}
             </button>
 
             {/* 2. Tier Pills: 5d, 10d, 20d, 30d, 40d, 50d, 60d, 70d, 80d, 90d, 100d+ */}
@@ -108,18 +116,17 @@ export const StreakMilestonePreviewer: React.FC<StreakMilestonePreviewerProps> =
                 <button
                   key={item.days}
                   onClick={() => handleSelect(item.days)}
-                  className={`flex-shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-mono font-bold flex items-center gap-1.5 transition-all ${
+                  className={`flex-shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-mono font-bold flex items-center gap-1.5 transition-all border ${
                     isSelected
-                      ? 'scale-[1.05] shadow-lg'
-                      : 'bg-white/5 border border-white/5 text-zinc-400 hover:text-white hover:bg-white/10'
+                      ? 'bg-white/[0.08]'
+                      : 'bg-white/[0.04] border-white/[0.06] text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                   }`}
                   style={
                     isSelected
                       ? {
-                          backgroundColor: `${tierConf.colors.primary}25`,
-                          borderColor: tierConf.colors.primary,
+                          backgroundColor: `${tierConf.colors.primary}20`,
+                          borderColor: `${tierConf.colors.primary}80`,
                           color: tierConf.colors.primary,
-                          boxShadow: `0 0 14px ${tierConf.colors.glowRgba}`,
                         }
                       : undefined
                   }

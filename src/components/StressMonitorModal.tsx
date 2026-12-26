@@ -108,25 +108,14 @@ export const StressMonitorModal: React.FC<StressMonitorModalProps> = ({
             {t('stressMonitor')}
           </h2>
 
-          <button
-            onClick={() => {}}
-            className="w-10 h-10 rounded-full bg-[#16191E] text-zinc-400 hover:text-white flex items-center justify-center active:scale-95 transition-all"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
+          <div className="w-10 h-10" aria-hidden="true" />
         </div>
 
-        {/* Date Selector Row */}
+        {/* Date Label Row */}
         <div className="flex items-center justify-center gap-2 py-2 border-b border-white/5 bg-[#0B0D10]">
-          <button className="text-zinc-500 hover:text-white p-1">
-            <ChevronLeft className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`} />
-          </button>
           <span className="text-xs font-black uppercase tracking-widest font-condensed text-white">
             {t('today')}
           </span>
-          <button className="text-zinc-500 hover:text-white p-1">
-            <ChevronRight className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`} />
-          </button>
         </div>
 
         {/* Scrollable Content */}

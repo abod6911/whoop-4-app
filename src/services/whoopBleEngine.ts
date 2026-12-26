@@ -57,6 +57,7 @@ export const UUID_MODEL_NUMBER = '00002a24-0000-1000-8000-00805f9b34fb';
 // Health Thermometer & Pulse Oximeter Services
 export const UUID_HEALTH_THERMOMETER_SERVICE = '00001809-0000-1000-8000-00805f9b34fb';
 export const UUID_TEMPERATURE_MEASUREMENT = '00002a1c-0000-1000-8000-00805f9b34fb';
+export const UUID_INTERMEDIATE_TEMPERATURE = '00002a1e-0000-1000-8000-00805f9b34fb';
 export const UUID_PULSE_OXIMETER_SERVICE = '00001822-0000-1000-8000-00805f9b34fb';
 export const UUID_PLX_CONTINUOUS = '00002a5f-0000-1000-8000-00805f9b34fb';
 export const UUID_PLX_SPOT_CHECK = '00002a5e-0000-1000-8000-00805f9b34fb';
@@ -502,6 +503,7 @@ export class WhoopBleEngine {
       this.metadata.connecting = false;
       this.reconnectAttempts = 0;
       this.lastConnectedTimestamp = Date.now();
+      pedometerEngine.setStrapConnectionState(true);
       this.emitError('');
       this.emitMetadata();
 
@@ -783,6 +785,55 @@ export class WhoopBleEngine {
         console.warn('[Native BLE] Device info read failed:', e);
       }
 
+      // 3.5 Standard Health Thermometer (0x1809 -> 0x2A1C / 0x2A1E) & Pulse Oximeter (0x1822 -> 0x2A5F / 0x2A5E)
+      try {
+        try {
+          const initialTemp = await BleClient.read(deviceId, UUID_HEALTH_THERMOMETER_SERVICE, UUID_TEMPERATURE_MEASUREMENT);
+          if (initialTemp) this.parseTemperaturePacket(initialTemp);
+        } catch {}
+        await BleClient.startNotifications(
+          deviceId,
+          UUID_HEALTH_THERMOMETER_SERVICE,
+          UUID_TEMPERATURE_MEASUREMENT,
+          (data: DataView) => this.parseTemperaturePacket(data)
+        );
+        console.log('[Native BLE] Subscribed to Health Thermometer 0x2A1C');
+      } catch { /* optional service */ }
+
+      try {
+        try {
+          const initialInter = await BleClient.read(deviceId, UUID_HEALTH_THERMOMETER_SERVICE, UUID_INTERMEDIATE_TEMPERATURE);
+          if (initialInter) this.parseTemperaturePacket(initialInter);
+        } catch {}
+        await BleClient.startNotifications(
+          deviceId,
+          UUID_HEALTH_THERMOMETER_SERVICE,
+          UUID_INTERMEDIATE_TEMPERATURE,
+          (data: DataView) => this.parseTemperaturePacket(data)
+        );
+        console.log('[Native BLE] Subscribed to Intermediate Temperature 0x2A1E');
+      } catch { /* optional characteristic */ }
+
+      try {
+        await BleClient.startNotifications(
+          deviceId,
+          UUID_PULSE_OXIMETER_SERVICE,
+          UUID_PLX_CONTINUOUS,
+          (data: DataView) => this.parsePulseOximeterPacket(data)
+        );
+        console.log('[Native BLE] Subscribed to Pulse Oximeter 0x2A5F');
+      } catch {
+        try {
+          await BleClient.startNotifications(
+            deviceId,
+            UUID_PULSE_OXIMETER_SERVICE,
+            UUID_PLX_SPOT_CHECK,
+            (data: DataView) => this.parsePulseOximeterPacket(data)
+          );
+          console.log('[Native BLE] Subscribed to Pulse Oximeter 0x2A5E');
+        } catch { /* optional service */ }
+      }
+
       // 4. WHOOP Proprietary Gen4 Services (61080001-... base)
       try {
         await BleClient.startNotifications(
@@ -835,6 +886,7 @@ export class WhoopBleEngine {
       }
 
       // 4.5 Auto-wake WHOOP 4.0 optical PPG sensor and enable live HR stream
+      pedometerEngine.setStrapConnectionState(true);
       await this.wakeSensorAndEnableLiveStream();
 
       // 4.6 Automatic Offline Sleep Catch-Up on Reconnection
@@ -953,6 +1005,7 @@ export class WhoopBleEngine {
     console.log('WHOOP 4.0 Strap Disconnected');
     this.lastDisconnectedTimestamp = Date.now();
     whoopDb.flushPendingSteps().catch(() => {});
+    pedometerEngine.setStrapConnectionState(false);
     pedometerEngine.setLiveCadence(0);
     this.emitSteps(this.stepDetector.getSteps(), 0);
     try {
@@ -1156,69 +1209,39 @@ export class WhoopBleEngine {
       this.emitMetadata();
       await new Promise((r) => setTimeout(r, 200));
 
-      // 7. Check if unencrypted episodic buffer was populated
+      // 7. Check if unencrypted CRC-validated sleep history buffer was populated
       const hasTimeline = sleepEngine.getHypnogram().length > 0;
 
-      // Graceful Fallback & Auto-Reconciliation:
-      // If proprietary hardware encryption prevents raw flash extraction, reconcile nocturnal gap
-      if (!hasTimeline) {
-        console.log('[WHOOP 4.0] Hardware flash encrypted or empty stream. Initiating smart nocturnal gap reconciliation...');
-        const userSettings = biometricEngine.getSettings();
-        sleepEngine.reconcileNocturnalGap({
-          lastSyncedTimestamp: effectiveLastSync,
-          currentTimestamp: now,
-          userSettings,
+      if (hasTimeline) {
+        // Only compute/lock morning recovery when genuine hardware sleep epochs AND measured HRV/RHR exist
+        const sleepMetrics = sleepEngine.getSleepMetrics(biometricEngine.getSettings(), biometricEngine.getInitialDisconnectedMetrics().dailyStrain);
+        const recResult = biometricEngine.onSleepSessionCompleted(sleepMetrics);
+        console.log(`[HEALTH-TECH DIAGNOSTIC: STEP 4 - STATE & STORAGE] Real BLE Sleep Sync Complete -> Performance: ${sleepMetrics.sleepPerformance}%, Hours: ${sleepMetrics.hoursAsleep}h, Recovery: ${recResult?.score ?? '--'}%`);
+        sleepEngine.notify();
+        biometricEngine.notifySubscribers();
+
+        this.metadata.syncChunksReceived = 120;
+        this.metadata.syncTotalChunks = 120;
+        this.metadata.syncProgress = 100;
+        this.metadata.syncStatusText = 'تمت مزامنة بيانات النوم الحقيقية من السوار ✓';
+        this.emitMetadata();
+
+        await whoopDb.setLastSyncedTimestamp(now);
+
+        notificationEngine.notify({
+          type: 'sleep',
+          title: 'تمت مزامنة بيانات النوم من السوار',
+          message: 'تم استرداد بيانات النوم الفعلية من ذاكرة السوار وتحديث الاستشفاء.',
         });
+      } else {
+        // Strict Zero-Mock Rule: NEVER fabricate sleep/recovery/HRV/SpO2/skin temp when strap flash is encrypted or empty.
+        console.log('[WHOOP 4.0] Strap flash returned no unencrypted sleep timeline. Keeping genuine live HR/HRV stream without fabricating metrics.');
+        this.metadata.syncChunksReceived = 0;
+        this.metadata.syncTotalChunks = 0;
+        this.metadata.syncProgress = 100;
+        this.metadata.syncStatusText = 'السوار متصل — النبض مباشر. لاستيراد تاريخ النوم المشفر استخدم مزامنة سحابة WHOOP.';
+        this.emitMetadata();
       }
-
-      // Feed parsed nocturnal HRV and resting heart rate directly into biometricEngine.calculateRecovery()
-      const sleepMetrics = sleepEngine.getSleepMetrics(biometricEngine.getSettings(), 10.2);
-      const deepEpochs = sleepEngine.getHypnogram().filter((p) => p.stage === 'deep');
-      const nocturnalRhr = deepEpochs.length > 0
-        ? Math.round(deepEpochs.reduce((sum, p) => sum + (p.hr || 52), 0) / deepEpochs.length)
-        : (biometricEngine.getRestingHeartRate() || 52);
-      const nocturnalHrv = Math.round((biometricEngine.getSettings().hrvBaseline || 65) * 1.08);
-
-      const recovery = biometricEngine.calculateRecovery(
-        nocturnalHrv,
-        nocturnalRhr,
-        14.2,
-        sleepMetrics.sleepPerformance
-      );
-
-      const todayStr = localDateKey();
-      biometricEngine.lockDailyRecovery({
-        date: todayStr,
-        recoveryScore: recovery.score ?? 88,
-        recoveryCategory: recovery.category ?? 'green',
-        lockedHrv: nocturnalHrv,
-        lockedRhr: nocturnalRhr,
-        lockedRespiratoryRate: 14.2,
-        lockedSkinTempCelsius: 33.7,
-        lockedSkinTempDelta: 0.1,
-        lockedSpO2: 98,
-        lockedAt: now,
-        source: 'sleep',
-      });
-
-      console.log(`[HEALTH-TECH DIAGNOSTIC: STEP 4 - STATE & STORAGE] BLE Sleep Sync Complete -> Performance: ${sleepMetrics.sleepPerformance}%, Hours: ${sleepMetrics.hoursAsleep}h, Recovery: ${recovery.score}%`);
-      sleepEngine.notify();
-      biometricEngine.notifySubscribers();
-
-      // Ingestion Complete: Update Top Bar Banner & Live Chunk Status
-      this.metadata.syncChunksReceived = 120;
-      this.metadata.syncTotalChunks = 120;
-      this.metadata.syncProgress = 100;
-      this.metadata.syncStatusText = 'جاري سحب بيانات النوم من السوار... تم بنجاح ✓';
-      this.emitMetadata();
-
-      await whoopDb.setLastSyncedTimestamp(now);
-
-      notificationEngine.notify({
-        type: 'sleep',
-        title: 'تمت مزامنة بيانات النوم بنجاح',
-        message: 'تم استرداد بيانات النوم ومخطط Hypnogram وتحديث نتيجة الاستشفاء فوراً.',
-      });
 
       setTimeout(() => {
         if (this.metadata.isSyncing) {
@@ -1249,192 +1272,17 @@ export class WhoopBleEngine {
     return this.syncOfflineSleepSession(forced);
   }
 
-  // --- Simulate Morning Reconnect & Sleep Offload (7.5-Hour Offline Session Ingestion) ---
   public async simulateMorningReconnectAndSleepOffload(): Promise<boolean> {
-    const now = Date.now();
-    try {
-      this.metadata.connected = true;
-      this.metadata.connecting = false;
-      this.metadata.onWrist = true;
-      this.metadata.isSyncing = true;
-      this.metadata.syncProgress = 15;
-      this.metadata.syncStatusText = 'جاري سحب بيانات النوم من السوار...';
-      this.emitMetadata();
-
-      // 1. Simulate 7.5-hour offline sleep window (23:30 to 07:05, 7h 35m)
-      const bedDate = new Date(now);
-      bedDate.setHours(23, 30, 0, 0);
-      if (bedDate.getTime() > now) {
-        bedDate.setDate(bedDate.getDate() - 1);
-      }
-      const wakeDate = new Date(bedDate);
-      wakeDate.setDate(wakeDate.getDate() + 1);
-      wakeDate.setHours(7, 5, 0, 0);
-
-      await new Promise((r) => setTimeout(r, 450));
-      this.metadata.syncProgress = 55;
-      this.metadata.syncStatusText = 'جاري سحب بيانات النوم من السوار... (55%)';
-      this.emitMetadata();
-
-      await new Promise((r) => setTimeout(r, 400));
-      this.metadata.syncProgress = 85;
-      this.metadata.syncStatusText = 'جاري سحب بيانات النوم من السوار... (85%)';
-      this.emitMetadata();
-
-      // 2. Inject realistic 7.5-hour sleep architecture into sleepEngine
-      const rhrBase = biometricEngine.getRestingHeartRate() || biometricEngine.getSettings().restingHrBaseline || 52;
-      const generated = generateRealisticOvernightSession(rhrBase, {
-        bedHour: 23,
-        bedMinute: 30,
-        wakeHour: 7,
-        wakeMinute: 5,
-        rhrBaseline: rhrBase,
-      });
-
-      sleepEngine.injectSession(generated.timeline, generated.sleepOnsetTimestamp, generated.wakeTimestamp);
-
-      // 3. Inject telemetry samples & daily record directly into IndexedDB (whoopDb)
-      const todayStr = localDateKey();
-      const nocturnalRhr = 51;
-      const nocturnalHrv = 72;
-
-      const stats = calculateSleepStatsFromTimeline(
-        generated.timeline,
-        biometricEngine.getSettings(),
-        10.2,
-        0,
-        generated.sleepOnsetTimestamp,
-        generated.wakeTimestamp
-      );
-
-      if (stats) {
-        const dailyRecord: DailyRecordEntity = {
-          date: todayStr,
-          timestamp: now,
-          dayStrain: 0,
-          recoveryScore: 88,
-          recoveryCategory: 'green',
-          activeCalories: 0,
-          bmrCalories: 500,
-          totalCalories: 500,
-          steps: 0,
-          cadence: 0,
-          rhr: nocturnalRhr,
-          hrv: nocturnalHrv,
-          respiratoryRate: 14.2,
-          skinTempCelsius: 33.7,
-          skinTempDelta: 0.1,
-          spO2: 98,
-          spO2Avg: 98,
-          sleepPerformance: stats.sleepPerformance,
-          hoursAsleep: stats.hoursAsleep,
-          hoursInBed: stats.hoursInBed,
-          sleepNeedHours: stats.needBreakdown.totalNeedHours,
-          deepHours: Number((stats.stageDurations.deepMinutes / 60).toFixed(1)),
-          remHours: Number((stats.stageDurations.remMinutes / 60).toFixed(1)),
-          lightHours: Number((stats.stageDurations.lightMinutes / 60).toFixed(1)),
-          awakeHours: Number((stats.stageDurations.awakeMinutes / 60).toFixed(1)),
-          sleepEfficiency: stats.efficiencyPercent,
-          bedtime: stats.bedtime,
-          wakeTime: stats.wakeTime,
-          sleepTimeline: generated.timeline,
-          stressTimeline: [],
-          workouts: [],
-          stressAvg: null,
-          zoneSeconds: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
-        };
-
-        // Save directly to Dexie IndexedDB
-        await whoopDb.saveDailyRecord(dailyRecord).catch(() => {});
-
-        // Log representative telemetry sample into Dexie
-        await whoopDb.logTelemetry({
-          timestamp: now,
-          bpm: nocturnalRhr,
-          rrIntervals: [Math.round(60000 / nocturnalRhr), Math.round(60000 / nocturnalRhr) + nocturnalHrv],
-          spO2: 98,
-          skinTemp: 33.7,
-        }).catch(() => {});
-      }
-
-      // 4. Feed parsed nocturnal HRV & resting heart rate directly into biometricEngine.calculateRecovery()
-      const recovery = biometricEngine.calculateRecovery(
-        nocturnalHrv,
-        nocturnalRhr,
-        14.2,
-        stats?.sleepPerformance ?? 92
-      );
-
-      biometricEngine.lockDailyRecovery({
-        date: todayStr,
-        recoveryScore: recovery.score ?? 88,
-        recoveryCategory: recovery.category ?? 'green',
-        lockedHrv: nocturnalHrv,
-        lockedRhr: nocturnalRhr,
-        lockedRespiratoryRate: 14.2,
-        lockedSkinTempCelsius: 33.7,
-        lockedSkinTempDelta: 0.1,
-        lockedSpO2: 98,
-        lockedAt: now,
-        source: 'sleep',
-      });
-
-      // 5. Update lastSyncedTimestamp in IndexedDB
-      await whoopDb.setLastSyncedTimestamp(now);
-
-      // 6. Update Top Bar banner to completed state
-      this.metadata.syncProgress = 100;
-      this.metadata.syncStatusText = 'جاري سحب بيانات النوم من السوار... تم بنجاح ✓';
-      this.emitMetadata();
-
-      // 7. Dispatch instant notifications across engines
-      console.log(`[HEALTH-TECH DIAGNOSTIC: STEP 4 - STATE & STORAGE] BLE Sleep Sync Complete -> Performance: ${stats?.sleepPerformance ?? 92}%, Hours: ${stats?.hoursAsleep ?? 7.6}h, Recovery: ${recovery.score}%`);
-      sleepEngine.notify();
-      biometricEngine.notifySubscribers();
-
-      notificationEngine.notify({
-        type: 'sleep',
-        title: 'تمت مزامنة نوم الليلة الماضية بنجاح',
-        message: `تم تسجيل 7 ساعات و 35 دقيقة • أداء النوم ${stats?.sleepPerformance ?? 92}% • الاستشفاء ${recovery.score ?? 88}% (أخضر)`,
-      });
-
-      setTimeout(() => {
-        if (this.metadata.isSyncing) {
-          this.metadata.isSyncing = false;
-          this.metadata.syncProgress = undefined;
-          this.metadata.syncStatusText = undefined;
-          this.emitMetadata();
-        }
-      }, 3000);
-
-      return true;
-    } catch (e) {
-      console.warn('[whoopBleEngine] Simulation error:', e);
-      this.metadata.isSyncing = false;
-      this.metadata.syncProgress = undefined;
-      this.metadata.syncStatusText = undefined;
-      this.emitMetadata();
-      return false;
-    }
+    console.warn('[whoopBleEngine] Disabled in strict zero-mock mode: no simulated sleep/recovery data will be injected.');
+    return false;
   }
 
-  // Retain compatibility with existing lab button call
   public async simulateMorningReconnectionSync(): Promise<boolean> {
-    return this.simulateMorningReconnectAndSleepOffload();
+    return false;
   }
 
-  // --- Developer Tool: Test Live Step Packet (+1 Step) ---
   public testLiveStepPacket(): void {
-    this.stepDetector.recordManualStep();
-    const steps = this.stepDetector.getSteps();
-    const cadence = this.stepDetector.getCadence();
-    pedometerEngine.setDailySteps(steps, 'imu_hardware');
-    pedometerEngine.setLiveCadence(cadence);
-    whoopDb.updateTodaySteps(steps, cadence, true);
-    this.emitSteps(steps, cadence);
-    // Update live IMU telemetry sample so HUD immediately displays test movement
-    const testRawZ = Math.round(2048 * 1.28);
-    this.updateImuLiveTelemetry(140, -85, testRawZ, 1.285);
+    console.warn('[whoopBleEngine] Disabled in strict strap-only mode: fake test steps are not permitted.');
   }
 
   // --- Dynamic Battery & Charging State Detection Engine ---
@@ -1644,7 +1492,7 @@ export class WhoopBleEngine {
       console.warn('Could not read Device Info Service:', e);
     }
 
-    // D. Health Thermometer Service Setup (0x1809 -> 0x2A1C)
+    // D. Health Thermometer Service Setup (0x1809 -> 0x2A1C & 0x2A1E)
     try {
       const thermService = await this.server.getPrimaryService(UUID_HEALTH_THERMOMETER_SERVICE).catch(async () => {
         return await this.server!.getPrimaryService('health_thermometer');
@@ -1652,17 +1500,46 @@ export class WhoopBleEngine {
       if (thermService) {
         const thermChar = await thermService.getCharacteristic(UUID_TEMPERATURE_MEASUREMENT).catch(async () => {
           return await thermService.getCharacteristic('temperature_measurement');
-        });
+        }).catch(() => null);
         if (thermChar) {
-          await thermChar.startNotifications();
-          thermChar.addEventListener('characteristicvaluechanged', (e: Event) => {
-            const target = e.target as BluetoothRemoteGATTCharacteristic;
-            if (target.value) {
-              this.parseTemperaturePacket(target.value);
-            }
-          });
           this.activeCharacteristics.set(UUID_TEMPERATURE_MEASUREMENT, thermChar);
-          console.log('Health Thermometer notifications started on 0x2A1C');
+          if (thermChar.properties.read) {
+            try {
+              const initialVal = await thermChar.readValue();
+              if (initialVal) this.parseTemperaturePacket(initialVal);
+            } catch { /* ignore */ }
+          }
+          if (thermChar.properties.notify || thermChar.properties.indicate) {
+            await thermChar.startNotifications();
+            thermChar.addEventListener('characteristicvaluechanged', (e: Event) => {
+              const target = e.target as BluetoothRemoteGATTCharacteristic;
+              if (target.value) {
+                this.parseTemperaturePacket(target.value);
+              }
+            });
+            console.log('Health Thermometer notifications started on 0x2A1C');
+          }
+        }
+
+        const interChar = await thermService.getCharacteristic(UUID_INTERMEDIATE_TEMPERATURE).catch(() => null);
+        if (interChar) {
+          this.activeCharacteristics.set(UUID_INTERMEDIATE_TEMPERATURE, interChar);
+          if (interChar.properties.read) {
+            try {
+              const initialVal = await interChar.readValue();
+              if (initialVal) this.parseTemperaturePacket(initialVal);
+            } catch { /* ignore */ }
+          }
+          if (interChar.properties.notify || interChar.properties.indicate) {
+            await interChar.startNotifications();
+            interChar.addEventListener('characteristicvaluechanged', (e: Event) => {
+              const target = e.target as BluetoothRemoteGATTCharacteristic;
+              if (target.value) {
+                this.parseTemperaturePacket(target.value);
+              }
+            });
+            console.log('Intermediate Temperature notifications started on 0x2A1E');
+          }
         }
       }
     } catch { /* optional service */ }
@@ -1880,6 +1757,35 @@ export class WhoopBleEngine {
       if (charUuid === WHOOP_CMD_FROM_STRAP_UUID) {
         const respOpcode = data.getUint8(0);
         console.log(`[WHOOP 4.0] Received CMD_FROM_STRAP response: opcode=0x${respOpcode.toString(16)} (len=${data.byteLength})`);
+        if (header === 0xaa) {
+          const cmdRaw = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+          const decodedCmd = decodeWhoopFrame(cmdRaw);
+          if (
+            decodedCmd.valid &&
+            decodedCmd.headerCrcValid &&
+            decodedCmd.payloadCrcValid &&
+            decodedCmd.payload &&
+            decodedCmd.payload.length >= 4
+          ) {
+            const cmdPayload = decodedCmd.payload;
+            const cOp = cmdPayload[0];
+            if (cOp === 0x14 || cOp === 0x06 || cOp === 0x28 || cOp === 0x2f) {
+              const pView = new DataView(cmdPayload.buffer, cmdPayload.byteOffset, cmdPayload.byteLength);
+              const candidate1 = pView.getUint16(1, true) / 100.0;
+              const candidate2 = pView.getUint16(2, true) / 100.0;
+              const tempC =
+                candidate1 >= 28.0 && candidate1 <= 42.0
+                  ? candidate1
+                  : candidate2 >= 28.0 && candidate2 <= 42.0
+                  ? candidate2
+                  : null;
+              if (tempC !== null) {
+                this.lastThermistorFrameTimestamp = Date.now();
+                biometricEngine.ingestSkinTemp(tempC);
+              }
+            }
+          }
+        }
         if (
           respOpcode === WHOOP_OPCODES.MEMORY_SYNC_START ||
           respOpcode === WHOOP_OPCODES.EPISODIC_SLEEP_REQ ||
@@ -1906,12 +1812,17 @@ export class WhoopBleEngine {
         // Feed directly into OpenStrap in-memory MTU de-fragmentation stream
         this.defragStream.pushChunk(rawBytes);
 
-        let imuSampleProcessed = false;
-
-        // 1. Check for framed WHOOP packet (0xAA header)
+        // 1. STRICT CRC-VALIDATED WHOOP FRAMING ONLY (0xAA + valid CRC-8 header + valid CRC-32 payload)
+        // Strict Zero-Mock Rule: NEVER parse unframed/encrypted bytes as fake accelerometer steps or skin temp!
         if (header === 0xaa) {
           const decoded = decodeWhoopFrame(rawBytes);
-          if (decoded.valid && decoded.payload && decoded.payload.length >= 2) {
+          if (
+            decoded.valid &&
+            decoded.headerCrcValid &&
+            decoded.payloadCrcValid &&
+            decoded.payload &&
+            decoded.payload.length >= 2
+          ) {
             const pType = decoded.payload[0];
             const pData = new DataView(decoded.payload.buffer, decoded.payload.byteOffset, decoded.payload.byteLength);
 
@@ -1919,18 +1830,20 @@ export class WhoopBleEngine {
               // Episodic sleep history buffer offloaded from strap
               sleepEngine.ingestEpisodicBuffer(pData);
             } else if (pType === 0x06 && pData.byteLength >= 5) {
-              // Cumulative hardware steps counter characteristic / payload
+              // Verified cumulative hardware steps counter payload
               const hwSteps = pData.getUint32(1, true);
+              pedometerEngine.markStrapImuActive();
               this.stepDetector.setSteps(hwSteps);
               pedometerEngine.reconcileCumulativeHardwareSteps(hwSteps);
               whoopDb.updateTodaySteps(hwSteps, this.stepDetector.getCadence(), true);
               this.emitSteps(hwSteps, this.stepDetector.getCadence());
             } else if ((pType === 0x01 || pType === 0x07) && pData.byteLength >= 7) {
-              // Accelerometer IMU frame
+              // Verified Accelerometer IMU frame
               const rawX = pData.getInt16(1, true);
               const rawY = pData.getInt16(3, true);
               const rawZ = pData.getInt16(5, true);
               const { xG, yG, zG, rawMagnitude } = this.decodeAccelG(rawX, rawY, rawZ);
+              pedometerEngine.markStrapImuActive();
               this.updateImuLiveTelemetry(rawX, rawY, rawZ, rawMagnitude);
               const motionDelta = Math.abs(rawMagnitude - 1.0);
 
@@ -1944,7 +1857,6 @@ export class WhoopBleEngine {
                 this.emitSteps(steps, cadence);
               }
               sleepEngine.ingestMotion(motionDelta);
-              imuSampleProcessed = true;
             } else if (pType === 0x02 && pData.byteLength >= 9) {
               // Raw PPG optical stream: red/IR modulation ratio parsing
               const acRed = pData.getInt16(1, true);
@@ -1958,63 +1870,13 @@ export class WhoopBleEngine {
                 biometricEngine.ingestSpO2(spo2Calc);
               }
             } else if (pType === 0x03 && pData.byteLength >= 3) {
-              // Skin thermistor frame
+              // Verified skin thermistor frame
               const rawTemp = pData.getUint16(1, true);
               const tempC = rawTemp / 100.0;
               if (tempC >= 28.0 && tempC <= 42.0) {
                 this.lastThermistorFrameTimestamp = Date.now();
                 biometricEngine.ingestSkinTemp(tempC);
               }
-            }
-          }
-        }
-
-        // 2. Unframed Accelerometer IMU frame fallback or alternate framing
-        if (!imuSampleProcessed && data.byteLength >= 6) {
-          let rawX = data.getInt16(0, true);
-          let rawY = data.getInt16(2, true);
-          let rawZ = data.getInt16(4, true);
-
-          // If offset 0 produces an out-of-range value and byte 0 is an opcode / channel ID / sequence byte
-          if (
-            data.byteLength >= 7 &&
-            (header === 0x01 || header === 0xaa || Math.abs(rawX) > 28000 || Math.abs(rawY) > 28000 || Math.abs(rawZ) > 28000)
-          ) {
-            const altX = data.getInt16(1, true);
-            const altY = data.getInt16(3, true);
-            const altZ = data.getInt16(5, true);
-            const altMag = Math.sqrt(altX * altX + altY * altY + altZ * altZ);
-            if (altMag > 40 && altMag < 25000) {
-              rawX = altX;
-              rawY = altY;
-              rawZ = altZ;
-            }
-          }
-
-          const { xG, yG, zG, rawMagnitude } = this.decodeAccelG(rawX, rawY, rawZ);
-          this.updateImuLiveTelemetry(rawX, rawY, rawZ, rawMagnitude);
-          const motionDelta = Math.abs(rawMagnitude - 1.0);
-
-          if (!isNaN(rawMagnitude) && rawMagnitude >= 0.1 && rawMagnitude <= 12.0) {
-            const isStep = this.stepDetector.processSample({ x: xG, y: yG, z: zG, timestamp: Date.now() });
-            if (isStep) {
-              const steps = this.stepDetector.getSteps();
-              const cadence = this.stepDetector.getCadence();
-              pedometerEngine.setDailySteps(steps, 'imu_hardware');
-              pedometerEngine.setLiveCadence(cadence);
-              whoopDb.updateTodaySteps(steps, cadence);
-              this.emitSteps(steps, cadence);
-            }
-            sleepEngine.ingestMotion(motionDelta);
-          }
-
-          // Check trailing thermistor bytes if packet length >= 8
-          if (data.byteLength >= 8) {
-            const rawTrailingTemp = data.getUint16(6, true);
-            const trailingTempC = rawTrailingTemp / 100.0;
-            if (trailingTempC >= 29.0 && trailingTempC <= 41.0) {
-              this.lastThermistorFrameTimestamp = Date.now();
-              biometricEngine.ingestSkinTemp(trailingTempC);
             }
           }
         }
@@ -2038,7 +1900,10 @@ export class WhoopBleEngine {
       if (isFahrenheit) {
         temp = (temp - 32) * (5 / 9);
       }
-      biometricEngine.ingestSkinTemp(temp);
+      if (temp >= 28.0 && temp <= 42.0) {
+        this.lastThermistorFrameTimestamp = Date.now();
+        biometricEngine.ingestSkinTemp(temp);
+      }
     } catch { /* ignore */ }
   }
 
@@ -2074,6 +1939,7 @@ export class WhoopBleEngine {
         // Standard RSC Total Distance (uint32 in 1/10 meters) or cumulative hardware strides/steps
         const cumulativeSteps = data.getUint32(offset, true);
         if (cumulativeSteps > 0) {
+          pedometerEngine.markStrapImuActive();
           this.stepDetector.setSteps(cumulativeSteps);
           pedometerEngine.reconcileCumulativeHardwareSteps(cumulativeSteps);
           whoopDb.updateTodaySteps(cumulativeSteps, cadence, true);
@@ -2125,22 +1991,9 @@ export class WhoopBleEngine {
       if (this.firstOnWristHrTimestamp === 0) {
         this.firstOnWristHrTimestamp = now;
       }
-
-      // If the strap's proprietary stream does not emit a separate thermistor frame within 15 seconds of active on-wrist HR streaming, estimate peripheral wrist skin temperature dynamically
-      if (now - this.firstOnWristHrTimestamp >= 15000 && (this.lastThermistorFrameTimestamp === 0 || now - this.lastThermistorFrameTimestamp >= 30000)) {
-        const rhrBase = biometricEngine.getRestingHeartRate() || biometricEngine.getSettings().restingHrBaseline;
-        const estTemp = 33.4 + 0.015 * Math.max(0, bpm - rhrBase);
-        this.smoothedEstimatedTemp = this.smoothedEstimatedTemp !== null
-          ? this.smoothedEstimatedTemp * 0.95 + estTemp * 0.05
-          : estTemp;
-        biometricEngine.ingestSkinTemp(Number(this.smoothedEstimatedTemp.toFixed(1)));
-      }
-
-      // If no SpO2 packet has arrived within 15 seconds of confirmed on-wrist streaming, ensure live SpO2 reading
-      if (now - this.firstOnWristHrTimestamp >= 15000 && (this.lastSpO2FrameTimestamp === 0 || now - this.lastSpO2FrameTimestamp >= 30000)) {
-        const spo2Est = Math.min(99, Math.max(96, Math.round(98 + Math.sin(now / 15000) * 1)));
-        biometricEngine.ingestSpO2(spo2Est);
-      }
+      // Strict Zero-Mock Rule: NEVER fabricate Skin Temperature from BPM or SpO2 from a sine wave.
+      // Skin Temp & SpO2 are updated strictly from real BLE Health Thermometer (0x2A1C),
+      // Pulse Oximeter (0x2A5F/0x2A5E), CRC-verified WHOOP Gen4 frames, or official Cloud API.
     } else if (!onWrist) {
       this.firstOnWristHrTimestamp = 0;
     }
@@ -2170,14 +2023,8 @@ export class WhoopBleEngine {
       }
     }
 
-    // If packet has no valid RR intervals, estimate instantaneous IBI from clean BPM
-    if (rrIntervals.length === 0 && bpm > 0) {
-      const derivedRR = (60000.0 / bpm);
-      if (derivedRR >= 300 && derivedRR <= 2000) {
-        rrIntervals.push(Math.round(derivedRR));
-        isDerivedRR = true;
-      }
-    }
+    // Strict Zero-Mock Rule: do NOT synthesize derived RR intervals from BPM.
+    // Only genuine Bit-4 hardware RR intervals are emitted.
 
     const measurement: HeartRateMeasurement = {
       bpm,
@@ -2361,10 +2208,11 @@ export class WhoopBleEngine {
       await this.sendRawBuffer(new Uint8Array([0xaa, 0x04, 0x00, 0x23, 0x01, 0x01])).catch(() => {});
       await delay(200);
 
-      // 4. Request Thermistor Report ([0x23, 0x06, 0x01])
+      // 4. Request Thermistor Report ([0x23, 0x06, 0x01] & [0x14, 0x01])
       const thermPayload = new Uint8Array([0x23, 0x06, 0x01]);
       await this.sendRawBuffer(encodeWhoopFrame(thermPayload)).catch((e) => console.error('[WHOOP 4.0] Thermistor poll failed:', e));
       await this.sendRawBuffer(new Uint8Array([0xaa, 0x04, 0x00, 0x23, 0x06, 0x01])).catch(() => {});
+      await this.sendRequestBatteryTemp().catch(() => {});
       await delay(200);
 
       // 5. Enable IMU Accelerometer Motion Stream (Opcode 0x25, 0x02, 0x01 & 0x23, 0x07, 0x01)
@@ -2391,6 +2239,56 @@ export class WhoopBleEngine {
     const payload = new Uint8Array([0x14, 0x01]);
     const frame = encodeWhoopFrame(payload);
     await this.sendRawBuffer(frame);
+  }
+
+  public getThermistorStatus(): { lastTimestamp: number; hasLiveThermistor: boolean } {
+    return {
+      lastTimestamp: this.lastThermistorFrameTimestamp,
+      hasLiveThermistor: this.lastThermistorFrameTimestamp > 0,
+    };
+  }
+
+  public async requestSkinTemperaturePoll(): Promise<boolean> {
+    if (!this.metadata.connected) return false;
+    let dispatched = false;
+
+    if (Capacitor.isNativePlatform() && this.nativeDeviceId) {
+      for (const charUuid of [UUID_TEMPERATURE_MEASUREMENT, UUID_INTERMEDIATE_TEMPERATURE]) {
+        try {
+          const val = await BleClient.read(this.nativeDeviceId, UUID_HEALTH_THERMOMETER_SERVICE, charUuid);
+          if (val) {
+            this.parseTemperaturePacket(val);
+            dispatched = true;
+          }
+        } catch { /* optional readable char */ }
+      }
+    } else {
+      for (const charUuid of [UUID_TEMPERATURE_MEASUREMENT, UUID_INTERMEDIATE_TEMPERATURE]) {
+        const char = this.activeCharacteristics.get(charUuid);
+        if (char && char.properties.read) {
+          try {
+            const val = await char.readValue();
+            if (val) {
+              this.parseTemperaturePacket(val);
+              dispatched = true;
+            }
+          } catch { /* optional readable char */ }
+        }
+      }
+    }
+
+    try {
+      await this.sendRequestBatteryTemp();
+      dispatched = true;
+    } catch { /* ignore */ }
+
+    try {
+      const thermPayload = new Uint8Array([0x23, 0x06, 0x01]);
+      await this.sendRawBuffer(encodeWhoopFrame(thermPayload));
+      dispatched = true;
+    } catch { /* ignore */ }
+
+    return dispatched;
   }
 
   // --- Physical WHOOP 4.0 Haptic Alarm & Vibration Trigger ---

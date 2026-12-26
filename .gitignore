@@ -12,10 +12,21 @@ dist
 dist-ssr
 *.local
 .vercel
+.cloudflare/
+.wrangler
+.dev.vars*
+.env*
 
 # iOS
 ios/App/build/
 ios/App/DerivedData/
+
+# Android
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.apk
 
 # Editor directories and files
 .vscode/*

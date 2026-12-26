@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import type { LiveMetrics, HealthMonitorMetric, UserSettings, DeviceMetadata } from '../../types/whoop';
 import { biometricEngine } from '../../utils/biometricEngine';
+import { EcgWave } from '../motion/LiveHeartbeat';
 import {
   Activity,
   Heart,
@@ -36,93 +37,6 @@ export const HealthView: React.FC<HealthViewProps> = ({
   settings,
   metadata,
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  // Live ECG Waveform Animation
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    let animationFrameId: number;
-    let step = 0;
-    const points: number[] = new Array(80).fill(40);
-
-    const render = () => {
-      const width = canvas.width;
-      const height = canvas.height;
-      ctx.clearRect(0, 0, width, height);
-
-      // Draw subtle dark grid
-      ctx.strokeStyle = '#181D26';
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += 20) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += 20) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
-      // Generate ECG-like waveform point if connected
-      const hr = metrics.currentHr;
-      let nextY = 40;
-      if (hr && hr > 0) {
-        step = (step + 1) % 40;
-        if (step === 10) nextY = 32; // P wave
-        else if (step === 15) nextY = 42; // Q
-        else if (step === 17) nextY = 8; // R spike
-        else if (step === 19) nextY = 65; // S
-        else if (step === 25) nextY = 30; // T wave
-        else nextY = 40 + (Math.sin(step * 0.2) * 1.5);
-      }
-
-      points.push(nextY);
-      points.shift();
-
-      // Draw ECG line
-      ctx.beginPath();
-      ctx.strokeStyle = hr && hr > 0 ? '#00F0FF' : '#52525B';
-      ctx.lineWidth = 2;
-      ctx.shadowColor = hr && hr > 0 ? '#00F0FF' : 'transparent';
-      ctx.shadowBlur = hr && hr > 0 ? 8 : 0;
-
-      for (let i = 0; i < points.length; i++) {
-        const x = (i / (points.length - 1)) * width;
-        const y = points[i];
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-
-      // Glowing leading dot
-      if (hr && hr > 0) {
-        const leadX = width - 2;
-        const leadY = points[points.length - 1];
-        ctx.beginPath();
-        ctx.arc(leadX, leadY, 3.5, 0, 2 * Math.PI);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.shadowColor = '#FFFFFF';
-        ctx.shadowBlur = 10;
-        ctx.fill();
-      }
-
-      animationFrameId = requestAnimationFrame(render);
-    };
-
-    render();
-
-    return () => {
-      cancelAnimationFrame(animationFrameId);
-    };
-  }, [metrics.currentHr]);
-
   // Stress Data
   const stressTimeline = biometricEngine.getStressTimeline();
   const stressScore = metrics.stressScore;
@@ -156,16 +70,18 @@ export const HealthView: React.FC<HealthViewProps> = ({
         </div>
 
         {/* Oscilloscope Canvas */}
-        <div className="relative rounded-xl bg-[#080A0E] border border-white/5 overflow-hidden">
-          <canvas
-            ref={canvasRef}
-            width={380}
-            height={80}
-            className="w-full h-20 block"
-          />
-          <div className="absolute bottom-1 right-2 text-[9px] font-mono text-zinc-500">
-            {metadata.connected ? '25 Hz OPTICAL PPG' : 'NO SENSOR CONNECTED'}
-          </div>
+        <EcgWave
+          bpm={metrics.currentHr}
+          lastRrMs={metrics.lastRR}
+          onWrist={metrics.onWrist}
+          height={96}
+          speedPxPerSec={88}
+          color="#16EC06"
+          showHud
+        />
+        <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500">
+          <span>{metadata.connected ? 'LIVE OPTICAL PPG • LEAD I' : 'NO SENSOR CONNECTED'}</span>
+          <span>{metrics.lastRR ? `${Math.round(metrics.lastRR)} ms` : '-- ms'}</span>
         </div>
       </div>
 

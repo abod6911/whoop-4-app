@@ -280,20 +280,14 @@ export const StrapPairingWizard: React.FC<StrapPairingWizardProps> = ({
                     )}
                   </motion.button>
 
-                  {/* Fallback demo pairing card for desktop browsers or test devices */}
-                  <div className="mt-2 p-3 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between">
-                    <div className="text-left">
-                      <div className="text-[10px] font-mono text-[#00F0FF] uppercase font-bold">NEARBY DEVICE FOUND</div>
-                      <div className="text-xs font-bold text-white">WHOOP 4C1664807</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDemoPair('WHOOP 4C1664807')}
-                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white transition-all cursor-pointer"
-                    >
-                      CONNECT
-                    </button>
-                  </div>
+                  {/* Honest Skip option (no fake demo device pairing) */}
+                  <button
+                    type="button"
+                    onClick={() => onComplete()}
+                    className="mt-2 w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-zinc-300 hover:text-white transition-all cursor-pointer"
+                  >
+                    Skip for Now
+                  </button>
 
                   {scanError && (
                     <div className="mt-2 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-left text-xs text-red-300 flex items-start gap-2">

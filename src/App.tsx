@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import type {
   DeviceMetadata,
   LiveMetrics,
@@ -24,6 +24,7 @@ import {
   calculateOptimalStrainTarget,
 } from './utils/whoopAlgorithms';
 import { localDateKey } from './utils/dateKey';
+import { permissionService } from './services/PermissionService';
 
 // Execute zero-mock purge immediately upon module evaluation
 purgeLegacyMockStorage();
@@ -31,33 +32,51 @@ purgeLegacyMockStorage();
 import { WhoopTopBar } from './components/WhoopTopBar';
 import { WhoopBottomNav } from './components/WhoopBottomNav';
 import { OverviewView } from './components/views/OverviewView';
-import { PlanView } from './components/views/PlanView';
-import { CommunityView } from './components/views/CommunityView';
-import { StrainView } from './components/views/StrainView';
-import { RecoveryView } from './components/views/RecoveryView';
-import { SleepView } from './components/views/SleepView';
-import { StrapLabView } from './components/views/StrapLabView';
-import { MoreView } from './components/views/MoreView';
-import { OledSleepOverlay } from './components/views/OledSleepOverlay';
-import { QuickActionModal } from './components/QuickActionModal';
-import { StrapConnectSheet } from './components/StrapConnectSheet';
-import { WorkoutHudModal } from './components/views/WorkoutHudModal';
 import { DynamicIslandBanner } from './components/DynamicIslandBanner';
-import { NotificationDrawerModal } from './components/NotificationDrawerModal';
-import { DailyJournalModal } from './components/DailyJournalModal';
-import { SleepPlannerModal } from './components/SleepPlannerModal';
-import { StrengthTrainerModal } from './components/StrengthTrainerModal';
-import { HealthMonitorModal } from './components/HealthMonitorModal';
-import { StressMonitorModal } from './components/StressMonitorModal';
-import { SleepStageDetailModal } from './components/SleepStageDetailModal';
-import { WhoopCoachChatSheet } from './components/WhoopCoachChatSheet';
-import { UserProfileModal } from './components/UserProfileModal';
-import { HardwareDiagnosticsModal } from './components/HardwareDiagnosticsModal';
-import { HrvBreathePacer } from './components/HrvBreathePacer';
-import { HapticAlarmModal } from './components/HapticAlarmModal';
-import { ShareCardModal, type ShareCardType } from './components/ShareCardModal';
-import { WhoopCalendarSheet } from './components/WhoopCalendarSheet';
-import { StreakModal } from './components/StreakModal';
+import type { ShareCardType } from './components/ShareCardModal';
+
+// Code-split non-initial views & modals so the initial mobile bundle stays light & fast
+const PlanView = React.lazy(() => import('./components/views/PlanView').then((m) => ({ default: m.PlanView })));
+const CommunityView = React.lazy(() => import('./components/views/CommunityView').then((m) => ({ default: m.CommunityView })));
+const StrainView = React.lazy(() => import('./components/views/StrainView').then((m) => ({ default: m.StrainView })));
+const RecoveryView = React.lazy(() => import('./components/views/RecoveryView').then((m) => ({ default: m.RecoveryView })));
+const SleepView = React.lazy(() => import('./components/views/SleepView').then((m) => ({ default: m.SleepView })));
+const MoreView = React.lazy(() => import('./components/views/MoreView').then((m) => ({ default: m.MoreView })));
+const OledSleepOverlay = React.lazy(() => import('./components/views/OledSleepOverlay').then((m) => ({ default: m.OledSleepOverlay })));
+const QuickActionModal = React.lazy(() => import('./components/QuickActionModal').then((m) => ({ default: m.QuickActionModal })));
+const StrapConnectSheet = React.lazy(() => import('./components/StrapConnectSheet').then((m) => ({ default: m.StrapConnectSheet })));
+const WorkoutHudModal = React.lazy(() => import('./components/views/WorkoutHudModal').then((m) => ({ default: m.WorkoutHudModal })));
+const NotificationDrawerModal = React.lazy(() => import('./components/NotificationDrawerModal').then((m) => ({ default: m.NotificationDrawerModal })));
+const DailyJournalModal = React.lazy(() => import('./components/DailyJournalModal').then((m) => ({ default: m.DailyJournalModal })));
+const SleepPlannerModal = React.lazy(() => import('./components/SleepPlannerModal').then((m) => ({ default: m.SleepPlannerModal })));
+const StrengthTrainerModal = React.lazy(() => import('./components/StrengthTrainerModal').then((m) => ({ default: m.StrengthTrainerModal })));
+const HealthMonitorModal = React.lazy(() => import('./components/HealthMonitorModal').then((m) => ({ default: m.HealthMonitorModal })));
+const StressMonitorModal = React.lazy(() => import('./components/StressMonitorModal').then((m) => ({ default: m.StressMonitorModal })));
+const SleepStageDetailModal = React.lazy(() => import('./components/SleepStageDetailModal').then((m) => ({ default: m.SleepStageDetailModal })));
+const WhoopCoachChatSheet = React.lazy(() => import('./components/WhoopCoachChatSheet').then((m) => ({ default: m.WhoopCoachChatSheet })));
+const UserProfileModal = React.lazy(() => import('./components/UserProfileModal').then((m) => ({ default: m.UserProfileModal })));
+const HardwareDiagnosticsModal = React.lazy(() => import('./components/HardwareDiagnosticsModal').then((m) => ({ default: m.HardwareDiagnosticsModal })));
+const HrvBreathePacer = React.lazy(() => import('./components/HrvBreathePacer').then((m) => ({ default: m.HrvBreathePacer })));
+const HapticAlarmModal = React.lazy(() => import('./components/HapticAlarmModal').then((m) => ({ default: m.HapticAlarmModal })));
+const ShareCardModal = React.lazy(() => import('./components/ShareCardModal').then((m) => ({ default: m.ShareCardModal })));
+const WhoopCalendarSheet = React.lazy(() => import('./components/WhoopCalendarSheet').then((m) => ({ default: m.WhoopCalendarSheet })));
+const WhoopCloudApiModal = React.lazy(() => import('./components/WhoopCloudApiModal').then((m) => ({ default: m.WhoopCloudApiModal })));
+const StreakModal = React.lazy(() => import('./components/StreakModal').then((m) => ({ default: m.StreakModal })));
+
+const LazyMount: React.FC<{ open: boolean; children: React.ReactNode }> = ({ open, children }) => {
+  const [hasOpened, setHasOpened] = useState(open);
+  useEffect(() => {
+    if (open) setHasOpened(true);
+  }, [open]);
+  if (!hasOpened) return null;
+  return <Suspense fallback={null}>{children}</Suspense>;
+};
+
+const TabFallback: React.FC = () => (
+  <div className="py-16 flex items-center justify-center">
+    <div className="w-6 h-6 rounded-full border-2 border-white/15 border-t-white/80 animate-spin" />
+  </div>
+);
 import { streakEngine } from './services/streakEngine';
 import { alarmEngine } from './services/alarmEngine';
 import { notificationEngine } from './services/notificationEngine';
@@ -69,6 +88,8 @@ import { useLanguage } from './i18n/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { OnboardingFlow } from './components/onboarding/OnboardingFlow';
 import { WhoopEmblemIcon } from './components/WhoopLogo';
+import { motion, MotionConfig } from 'framer-motion';
+import { PAGE_TRANSITION_SPRING } from './components/motion/springs';
 
 export const App: React.FC = () => {
   const { t, isRtl } = useLanguage();
@@ -112,6 +133,7 @@ export const App: React.FC = () => {
   const [isHapticAlarmOpen, setIsHapticAlarmOpen] = useState(false);
   const [isShareCardOpen, setIsShareCardOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isCloudApiModalOpen, setIsCloudApiModalOpen] = useState(false);
 
   const [isAlarmRinging, setIsAlarmRinging] = useState(() => alarmEngine.isRinging());
 
@@ -137,7 +159,15 @@ export const App: React.FC = () => {
     whoopBleEngine.checkPermittedDevices().then((devs) => {
       setPermittedDevices(devs);
     });
+    // Request Android native core hardware permissions (Bluetooth BLE, Activity Recognition / Pedometer, Notifications)
+    permissionService.requestAllCorePermissions().catch(() => {});
   }, []);
+
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [mainTab, homeSubTab]);
 
   useEffect(() => {
     return notificationEngine.subscribe(() => {
@@ -145,25 +175,37 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Live Pedometer & IMU Step Sync Subscriber (Syncs real StepDetector BLE packets + Phone motion)
+  // Live Pedometer & IMU Step Sync Subscriber (RAF batched for 60-120 FPS performance)
   useEffect(() => {
+    let pendingStepsUpdate: { steps: number; cadence?: number; stepSource: LiveMetrics['stepSource'] } | null = null;
+    let rafId: number | null = null;
+
+    const scheduleUpdate = (update: { steps: number; cadence?: number; stepSource: LiveMetrics['stepSource'] }) => {
+      pendingStepsUpdate = update;
+      if (rafId === null) {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          if (pendingStepsUpdate) {
+            const data = pendingStepsUpdate;
+            setLiveMetrics((prev) => ({
+              ...prev,
+              steps: data.steps,
+              cadence: data.cadence ?? prev.cadence,
+              stepSource: data.stepSource,
+            }));
+          }
+        });
+      }
+    };
+
     const unsubBle = whoopBleEngine.onSteps((steps, cadence) => {
-      setLiveMetrics((prev) => ({
-        ...prev,
-        steps,
-        cadence,
-        stepSource: 'imu_hardware',
-      }));
+      scheduleUpdate({ steps, cadence, stepSource: 'imu_hardware' });
     });
     const unsubPedo = pedometerEngine.subscribe((pedo) => {
-      setLiveMetrics((prev) => ({
-        ...prev,
-        steps: pedo.steps,
-        cadence: pedo.cadence,
-        stepSource: pedo.source,
-      }));
+      scheduleUpdate({ steps: pedo.steps, cadence: pedo.cadence, stepSource: pedo.source });
     });
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
       unsubBle();
       unsubPedo();
     };
@@ -344,8 +386,18 @@ export const App: React.FC = () => {
       setMetadata(meta);
     });
 
+    let packetBuffer: RawBlePacket[] = [];
+    let packetTimer: ReturnType<typeof setTimeout> | null = null;
     const unsubPkt = whoopBleEngine.onPacket((pkt) => {
-      setPackets((prev) => [pkt, ...prev.slice(0, 99)]);
+      packetBuffer.push(pkt);
+      if (!packetTimer) {
+        packetTimer = setTimeout(() => {
+          const toAdd = packetBuffer;
+          packetBuffer = [];
+          packetTimer = null;
+          setPackets((prev) => [...toAdd.reverse(), ...prev].slice(0, 80));
+        }, 400);
+      }
     });
 
     const unsubGatt = whoopBleEngine.onGattTree((tree) => {
@@ -357,6 +409,7 @@ export const App: React.FC = () => {
     });
 
     return () => {
+      if (packetTimer) clearTimeout(packetTimer);
       unsubHr();
       unsubBat();
       unsubMeta();
@@ -923,6 +976,7 @@ export const App: React.FC = () => {
           }}
           settings={settings}
           onOpenProfile={() => setIsProfileModalOpen(true)}
+          onOpenCoachChat={() => setIsCoachChatOpen(true)}
         />
 
         {/* Historical Cycle Banner with Quick Return Button */}
@@ -972,7 +1026,14 @@ export const App: React.FC = () => {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar pb-24 px-3 sm:px-4 pt-2">
+        <main ref={mainScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar pb-6 px-3 sm:px-4 pt-2">
+          <motion.div
+            key={mainTab === 'home' ? `home-${homeSubTab}` : mainTab}
+            initial={{ opacity: 0, x: isRtl ? -16 : 16 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={PAGE_TRANSITION_SPRING}
+            className="w-full"
+          >
           {/* TAB 1: HOME (Sub-tabs: Overview | Sleep | Recovery | Strain) */}
           {mainTab === 'home' && (
             <>
@@ -1002,269 +1063,321 @@ export const App: React.FC = () => {
                     hapticMedium();
                     setIsQuickActionOpen(true);
                   }}
+                  onConnectStrap={() => setIsStrapSheetOpen(true)}
+                  onOpenCloudSync={() => setIsCloudApiModalOpen(true)}
                 />
               )}
 
               {homeSubTab === 'sleep' && (
-                <SleepView
-                  metrics={effectiveMetrics}
-                  sleepData={sleepData}
-                  daysHistory={daysHistory}
-                  onActivateOledNightLock={() => setIsOledNightLockOpen(true)}
-                  metadata={metadata}
-                  onSyncSleep={() => whoopBleEngine.syncOfflineSleepSession(true)}
-                  onConnectStrap={() => setIsStrapSheetOpen(true)}
-                  onSimulateSleep={() => {
-                    sleepEngine.activateRealSleepCalculation();
-                    refreshSessions();
-                  }}
-                  onActivateRealSleep={() => {
-                    sleepEngine.activateRealSleepCalculation();
-                    refreshSessions();
-                  }}
-                  onOpenAlarmModal={() => setIsHapticAlarmOpen(true)}
-                />
+                <Suspense fallback={<TabFallback />}>
+                  <SleepView
+                    metrics={effectiveMetrics}
+                    sleepData={sleepData}
+                    daysHistory={daysHistory}
+                    onActivateOledNightLock={() => setIsOledNightLockOpen(true)}
+                    metadata={metadata}
+                    onSyncSleep={() => whoopBleEngine.syncOfflineSleepSession(true)}
+                    onConnectStrap={() => setIsStrapSheetOpen(true)}
+                    onSimulateSleep={() => {
+                      sleepEngine.activateRealSleepCalculation();
+                      refreshSessions();
+                    }}
+                    onActivateRealSleep={() => {
+                      sleepEngine.activateRealSleepCalculation();
+                      refreshSessions();
+                    }}
+                    onOpenAlarmModal={() => setIsHapticAlarmOpen(true)}
+                    onOpenCoachChat={() => setIsCoachChatOpen(true)}
+                  />
+                </Suspense>
               )}
 
               {homeSubTab === 'recovery' && (
-                <RecoveryView
-                  metrics={effectiveMetrics}
-                  settings={settings}
-                  daysHistory={daysHistory}
-                  onOpenShareCard={(type) => {
-                    setShareCardType(type);
-                    setIsShareCardOpen(true);
-                  }}
-                />
+                <Suspense fallback={<TabFallback />}>
+                  <RecoveryView
+                    metrics={effectiveMetrics}
+                    settings={settings}
+                    daysHistory={daysHistory}
+                    onOpenShareCard={(type) => {
+                      setShareCardType(type);
+                      setIsShareCardOpen(true);
+                    }}
+                    onOpenCoachChat={() => setIsCoachChatOpen(true)}
+                  />
+                </Suspense>
               )}
 
               {homeSubTab === 'strain' && (
-                <StrainView
-                  metrics={effectiveMetrics}
-                  zones={zones}
-                  settings={settings}
-                  daysHistory={daysHistory}
-                  onStartWorkout={handleStartWorkout}
-                  onStopWorkout={handleStopWorkout}
-                  isWorkoutActive={isWorkoutActive}
-                  workoutElapsedSec={workoutElapsedSec}
-                  onOpenShareCard={(type) => {
-                    setShareCardType(type);
-                    setIsShareCardOpen(true);
-                  }}
-                  isStrapConnected={metadata.connected}
-                  onOpenStrengthTrainer={() => setIsStrengthTrainerOpen(true)}
-                />
+                <Suspense fallback={<TabFallback />}>
+                  <StrainView
+                    metrics={effectiveMetrics}
+                    zones={zones}
+                    settings={settings}
+                    daysHistory={daysHistory}
+                    onStartWorkout={handleStartWorkout}
+                    onStopWorkout={handleStopWorkout}
+                    isWorkoutActive={isWorkoutActive}
+                    workoutElapsedSec={workoutElapsedSec}
+                    onOpenShareCard={(type) => {
+                      setShareCardType(type);
+                      setIsShareCardOpen(true);
+                    }}
+                    isStrapConnected={metadata.connected}
+                    onOpenStrengthTrainer={() => setIsStrengthTrainerOpen(true)}
+                  />
+                </Suspense>
               )}
             </>
           )}
 
           {/* TAB 2: PLAN (02:15 in Video) */}
           {mainTab === 'plan' && (
-            <PlanView
-              metrics={effectiveMetrics}
-              settings={settings}
-              daysHistory={daysHistory}
-              onOpenSleepPlanner={() => setIsSleepPlannerOpen(true)}
-              onOpenAlarmModal={() => setIsHapticAlarmOpen(true)}
-              onOpenDailyJournal={() => setIsDailyJournalOpen(true)}
-            />
+            <Suspense fallback={<TabFallback />}>
+              <PlanView
+                metrics={effectiveMetrics}
+                settings={settings}
+                daysHistory={daysHistory}
+                onOpenSleepPlanner={() => setIsSleepPlannerOpen(true)}
+                onOpenAlarmModal={() => setIsHapticAlarmOpen(true)}
+                onOpenDailyJournal={() => setIsDailyJournalOpen(true)}
+                onOpenCoachChat={() => setIsCoachChatOpen(true)}
+              />
+            </Suspense>
           )}
 
           {/* TAB 3: COMMUNITY (02:29 in Video) */}
           {mainTab === 'community' && (
-            <CommunityView
-              metrics={effectiveMetrics}
-              settings={settings}
-              onOpenBreathePacer={() => setIsHrvBreatheOpen(true)}
-            />
+            <Suspense fallback={<TabFallback />}>
+              <CommunityView
+                metrics={effectiveMetrics}
+                settings={settings}
+                onOpenBreathePacer={() => setIsHrvBreatheOpen(true)}
+              />
+            </Suspense>
           )}
 
           {/* TAB 4: MORE (02:43 in Video) */}
           {mainTab === 'more' && (
-            <MoreView
-              settings={settings}
-              sessions={effectiveSessions}
-              metadata={metadata}
-              services={services}
-              packets={packets}
-              onConnectBle={handleConnectBle}
-              onDisconnectBle={handleDisconnectBle}
-              onClearPackets={() => setPackets([])}
-              onSaveSettings={handleSaveSettings}
-              onResetDayCounters={handleResetDayCounters}
-              onRefreshSessions={refreshSessions}
-              onOpenNotifications={() => setIsNotificationDrawerOpen(true)}
-              onAddAccount={() => setShowAddAccount(true)}
-            />
+            <Suspense fallback={<TabFallback />}>
+              <MoreView
+                settings={settings}
+                sessions={effectiveSessions}
+                metadata={metadata}
+                services={services}
+                packets={packets}
+                onConnectBle={handleConnectBle}
+                onDisconnectBle={handleDisconnectBle}
+                onClearPackets={() => setPackets([])}
+                onSaveSettings={handleSaveSettings}
+                onResetDayCounters={handleResetDayCounters}
+                onRefreshSessions={refreshSessions}
+                onOpenNotifications={() => setIsNotificationDrawerOpen(true)}
+                onAddAccount={() => setShowAddAccount(true)}
+                onOpenCoachChat={() => setIsCoachChatOpen(true)}
+                onOpenBreathePacer={() => setIsHrvBreatheOpen(true)}
+                onOpenDailyJournal={() => setIsDailyJournalOpen(true)}
+                onOpenSleepPlanner={() => setIsSleepPlannerOpen(true)}
+                onOpenHapticAlarm={() => setIsHapticAlarmOpen(true)}
+                onOpenCloudSync={() => setIsCloudApiModalOpen(true)}
+              />
+            </Suspense>
           )}
+          </motion.div>
         </main>
 
-        {/* Floating Quick Action Button (+) - WHOOP Authentic Mobile Ergonomics */}
-        {mainTab === 'home' && (
-          <button
-            onClick={() => {
-              hapticMedium();
-              setIsQuickActionOpen(true);
-            }}
-            className="absolute bottom-20 end-4 z-30 w-12 h-12 rounded-full bg-gradient-to-tr from-[#00A3FF] to-[#00E5FF] text-black shadow-[0_4px_24px_rgba(0,163,255,0.45)] flex items-center justify-center hover:scale-105 active:scale-95 transition-all group"
-            title={isRtl ? 'إضافة سريعة / بدء نشاط' : 'Quick Add / Start Activity'}
-            aria-label={isRtl ? 'إضافة نشاط سريع' : 'Quick Add Activity'}
-          >
-            <Plus className="w-6 h-6 stroke-[2.5] text-black group-hover:rotate-90 transition-transform duration-300" />
-          </button>
-        )}
-
-        {/* 4-Tab Bottom Navigation Bar */}
+        {/* 5-Slot Bottom Navigation Bar with Centered Quick Action (+) */}
         <WhoopBottomNav
           activeTab={mainTab}
           onChangeTab={setMainTab}
+          onOpenQuickAction={() => {
+            hapticMedium();
+            setIsQuickActionOpen(true);
+          }}
           packetCount={packets.length}
         />
 
         {/* Quick Action Modal */}
-        <QuickActionModal
-          isOpen={isQuickActionOpen}
-          onClose={() => setIsQuickActionOpen(false)}
-          onSelectAction={(action) => {
-            if (action === 'strength') setIsStrengthTrainerOpen(true);
-            if (action === 'activity') handleStartWorkout('Running');
-            if (action === 'journal') setIsDailyJournalOpen(true);
-            if (action === 'sleep_planner') setIsSleepPlannerOpen(true);
-            if (action === 'alarm') setIsHapticAlarmOpen(true);
-            if (action === 'sleep') setIsOledNightLockOpen(true);
-            if (action === 'breathe') setIsHrvBreatheOpen(true);
-          }}
-        />
+        <LazyMount open={isQuickActionOpen}>
+          <QuickActionModal
+            isOpen={isQuickActionOpen}
+            onClose={() => setIsQuickActionOpen(false)}
+            onSelectAction={(action) => {
+              if (action === 'coach') setIsCoachChatOpen(true);
+              if (action === 'strength') setIsStrengthTrainerOpen(true);
+              if (action === 'activity') handleStartWorkout('Running');
+              if (action === 'journal') setIsDailyJournalOpen(true);
+              if (action === 'sleep_planner') setIsSleepPlannerOpen(true);
+              if (action === 'alarm') setIsHapticAlarmOpen(true);
+              if (action === 'sleep') setIsOledNightLockOpen(true);
+              if (action === 'breathe') setIsHrvBreatheOpen(true);
+            }}
+          />
+        </LazyMount>
 
         {/* Real-Time Notification Center Drawer Modal */}
-        <NotificationDrawerModal
-          isOpen={isNotificationDrawerOpen}
-          onClose={() => setIsNotificationDrawerOpen(false)}
-          onOpenAction={handleBannerAction}
-        />
+        <LazyMount open={isNotificationDrawerOpen}>
+          <NotificationDrawerModal
+            isOpen={isNotificationDrawerOpen}
+            onClose={() => setIsNotificationDrawerOpen(false)}
+            onOpenAction={handleBannerAction}
+          />
+        </LazyMount>
 
         {/* WHOOP Daily Journal Modal */}
-        <DailyJournalModal
-          isOpen={isDailyJournalOpen}
-          onClose={() => setIsDailyJournalOpen(false)}
-          metrics={effectiveMetrics}
-        />
+        <LazyMount open={isDailyJournalOpen}>
+          <DailyJournalModal
+            isOpen={isDailyJournalOpen}
+            onClose={() => setIsDailyJournalOpen(false)}
+            metrics={effectiveMetrics}
+          />
+        </LazyMount>
 
         {/* WHOOP Sleep Planner & Smart Alarm Modal */}
-        <SleepPlannerModal
-          isOpen={isSleepPlannerOpen}
-          onClose={() => setIsSleepPlannerOpen(false)}
-          metrics={effectiveMetrics}
-          settings={settings}
-          onLaunchOledNightLock={() => setIsOledNightLockOpen(true)}
-          onSaveWakeTime={(wake) => handleSaveSettings({ ...settings, wakeTime: wake })}
-        />
+        <LazyMount open={isSleepPlannerOpen}>
+          <SleepPlannerModal
+            isOpen={isSleepPlannerOpen}
+            onClose={() => setIsSleepPlannerOpen(false)}
+            metrics={effectiveMetrics}
+            settings={settings}
+            onLaunchOledNightLock={() => setIsOledNightLockOpen(true)}
+            onSaveWakeTime={(wake) => handleSaveSettings({ ...settings, wakeTime: wake })}
+          />
+        </LazyMount>
 
         {/* WHOOP Strength Trainer Modal */}
-        <StrengthTrainerModal
-          isOpen={isStrengthTrainerOpen}
-          onClose={() => setIsStrengthTrainerOpen(false)}
-          metrics={effectiveMetrics}
-        />
+        <LazyMount open={isStrengthTrainerOpen}>
+          <StrengthTrainerModal
+            isOpen={isStrengthTrainerOpen}
+            onClose={() => setIsStrengthTrainerOpen(false)}
+            metrics={effectiveMetrics}
+          />
+        </LazyMount>
 
         {/* Real WHOOP 4.0 Strap Connection Bottom Sheet Modal */}
-        <StrapConnectSheet
-          isOpen={isStrapSheetOpen}
-          onClose={() => setIsStrapSheetOpen(false)}
-          metadata={metadata}
-          permittedDevices={permittedDevices}
-          onConnectBle={handleConnectBle}
-          onReconnectPermitted={handleReconnectPermitted}
-          onDisconnectBle={handleDisconnectBle}
-          onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
-        />
+        <LazyMount open={isStrapSheetOpen}>
+          <StrapConnectSheet
+            isOpen={isStrapSheetOpen}
+            onClose={() => setIsStrapSheetOpen(false)}
+            metadata={metadata}
+            permittedDevices={permittedDevices}
+            onConnectBle={handleConnectBle}
+            onReconnectPermitted={handleReconnectPermitted}
+            onDisconnectBle={handleDisconnectBle}
+            onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
+          />
+        </LazyMount>
 
         {/* WHOOP Wear Streak & Milestones Modal */}
-        <StreakModal
-          isOpen={isStreakModalOpen}
-          onClose={() => setIsStreakModalOpen(false)}
-        />
+        <LazyMount open={isStreakModalOpen}>
+          <StreakModal
+            isOpen={isStreakModalOpen}
+            onClose={() => setIsStreakModalOpen(false)}
+          />
+        </LazyMount>
 
         {/* Real Hardware Diagnostics Modal */}
-        <HardwareDiagnosticsModal
-          isOpen={isDiagnosticsOpen}
-          onClose={() => setIsDiagnosticsOpen(false)}
-          metadata={metadata}
-        />
+        <LazyMount open={isDiagnosticsOpen}>
+          <HardwareDiagnosticsModal
+            isOpen={isDiagnosticsOpen}
+            onClose={() => setIsDiagnosticsOpen(false)}
+            metadata={metadata}
+          />
+        </LazyMount>
 
         {/* Full-Screen Live Workout HUD Modal */}
-        <WorkoutHudModal
-          isOpen={isWorkoutHudOpen}
-          onClose={() => setIsWorkoutHudOpen(false)}
-          sport={activeSportTitle}
-          elapsedSec={workoutElapsedSec}
-          currentHr={liveMetrics.currentHr}
-          activeCalories={liveMetrics.activeCalories}
-          metrics={liveMetrics}
-          zones={zones}
-          settings={settings}
-          onEndAndSave={handleStopWorkout}
-        />
+        <LazyMount open={isWorkoutHudOpen}>
+          <WorkoutHudModal
+            isOpen={isWorkoutHudOpen}
+            onClose={() => setIsWorkoutHudOpen(false)}
+            sport={activeSportTitle}
+            elapsedSec={workoutElapsedSec}
+            currentHr={liveMetrics.currentHr}
+            activeCalories={liveMetrics.activeCalories}
+            metrics={liveMetrics}
+            zones={zones}
+            settings={settings}
+            onEndAndSave={handleStopWorkout}
+          />
+        </LazyMount>
 
         {/* OLED Night Lock Overlay */}
-        <OledSleepOverlay
-          isOpen={isOledNightLockOpen}
-          onClose={() => setIsOledNightLockOpen(false)}
-          metrics={effectiveMetrics}
-          metadata={metadata}
-        />
+        <LazyMount open={isOledNightLockOpen}>
+          <OledSleepOverlay
+            isOpen={isOledNightLockOpen}
+            onClose={() => setIsOledNightLockOpen(false)}
+            metrics={effectiveMetrics}
+            metadata={metadata}
+          />
+        </LazyMount>
 
         {/* Health Monitor Full Modal (00:08–00:15 in Video) */}
-        <HealthMonitorModal
-          isOpen={isHealthMonitorOpen}
-          onClose={() => setIsHealthMonitorOpen(false)}
-          metrics={effectiveMetrics}
-          healthMetrics={healthMetrics}
-          settings={settings}
-          metadata={metadata}
-        />
+        <LazyMount open={isHealthMonitorOpen}>
+          <HealthMonitorModal
+            isOpen={isHealthMonitorOpen}
+            onClose={() => setIsHealthMonitorOpen(false)}
+            metrics={effectiveMetrics}
+            healthMetrics={healthMetrics}
+            settings={settings}
+            metadata={metadata}
+          />
+        </LazyMount>
 
         {/* Stress Monitor Full Modal (00:21–00:30 in Video) */}
-        <StressMonitorModal
-          isOpen={isStressMonitorOpen}
-          onClose={() => setIsStressMonitorOpen(false)}
-          metrics={effectiveMetrics}
-          settings={settings}
-        />
+        <LazyMount open={isStressMonitorOpen}>
+          <StressMonitorModal
+            isOpen={isStressMonitorOpen}
+            onClose={() => setIsStressMonitorOpen(false)}
+            metrics={effectiveMetrics}
+            settings={settings}
+          />
+        </LazyMount>
 
         {/* Sleep Stage Detail Modal (00:34–00:51 in Video) */}
-        <SleepStageDetailModal
-          isOpen={isSleepDetailOpen}
-          onClose={() => setIsSleepDetailOpen(false)}
-          metrics={effectiveMetrics}
-          sleepData={sleepData}
-        />
+        <LazyMount open={isSleepDetailOpen}>
+          <SleepStageDetailModal
+            isOpen={isSleepDetailOpen}
+            onClose={() => setIsSleepDetailOpen(false)}
+            metrics={effectiveMetrics}
+            sleepData={sleepData}
+          />
+        </LazyMount>
 
         {/* WHOOP Coach AI Telemetry Chat Sheet */}
-        <WhoopCoachChatSheet
-          isOpen={isCoachChatOpen}
-          onClose={() => setIsCoachChatOpen(false)}
-          metrics={effectiveMetrics}
-          sleepData={sleepData}
-          isStrapConnected={metadata.connected}
-          settings={settings}
-        />
+        <LazyMount open={isCoachChatOpen}>
+          <WhoopCoachChatSheet
+            isOpen={isCoachChatOpen}
+            onClose={() => setIsCoachChatOpen(false)}
+            metrics={effectiveMetrics}
+            sleepData={sleepData}
+            isStrapConnected={metadata.connected}
+            settings={settings}
+            onTriggerAction={(action) => {
+              if (action === 'breathe') setIsHrvBreatheOpen(true);
+              if (action === 'alarm') setIsHapticAlarmOpen(true);
+              if (action === 'sleep_planner') setIsSleepPlannerOpen(true);
+              if (action === 'journal') setIsDailyJournalOpen(true);
+              if (action === 'health_monitor') setIsHealthMonitorOpen(true);
+              if (action === 'strength') setIsStrengthTrainerOpen(true);
+            }}
+          />
+        </LazyMount>
 
         {/* Athlete Profile, Avatar Upload & Biometric Calibration Modal */}
-        <UserProfileModal
-          isOpen={isProfileModalOpen}
-          onClose={() => setIsProfileModalOpen(false)}
-          settings={settings}
-          onSaveSettings={handleSaveSettings}
-          onOpenNotifications={() => setIsNotificationDrawerOpen(true)}
-          unreadNotificationsCount={unreadNotificationsCount}
-          onDataRestored={() => {
-            setSettings(storageService.getUserSettings());
-            setDaysHistory(storageService.getDaysHistory());
-            refreshSessions();
-          }}
-        />
+        <LazyMount open={isProfileModalOpen}>
+          <UserProfileModal
+            isOpen={isProfileModalOpen}
+            onClose={() => setIsProfileModalOpen(false)}
+            settings={settings}
+            onSaveSettings={handleSaveSettings}
+            onOpenNotifications={() => setIsNotificationDrawerOpen(true)}
+            unreadNotificationsCount={unreadNotificationsCount}
+            onDataRestored={() => {
+              setSettings(storageService.getUserSettings());
+              setDaysHistory(storageService.getDaysHistory());
+              refreshSessions();
+            }}
+          />
+        </LazyMount>
 
         {/* HRV Resonance Coherence Breathe Pacer Modal */}
         {isHrvBreatheOpen && (
@@ -1290,37 +1403,58 @@ export const App: React.FC = () => {
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <HrvBreathePacer metrics={effectiveMetrics} onClose={() => setIsHrvBreatheOpen(false)} />
+              <Suspense fallback={<TabFallback />}>
+                <HrvBreathePacer metrics={effectiveMetrics} onClose={() => setIsHrvBreatheOpen(false)} />
+              </Suspense>
             </div>
           </div>
         )}
 
         {/* WHOOP Silent Haptic Alarm Modal */}
-        <HapticAlarmModal
-          isOpen={isHapticAlarmOpen}
-          onClose={() => setIsHapticAlarmOpen(false)}
-        />
+        <LazyMount open={isHapticAlarmOpen}>
+          <HapticAlarmModal
+            isOpen={isHapticAlarmOpen}
+            onClose={() => setIsHapticAlarmOpen(false)}
+          />
+        </LazyMount>
 
         {/* WHOOP High-Resolution Social Scorecard Share Modal */}
-        <ShareCardModal
-          isOpen={isShareCardOpen}
-          onClose={() => setIsShareCardOpen(false)}
-          initialType={shareCardType}
-          metrics={effectiveMetrics}
-          settings={settings}
-          session={shareSession}
-        />
+        <LazyMount open={isShareCardOpen}>
+          <ShareCardModal
+            isOpen={isShareCardOpen}
+            onClose={() => setIsShareCardOpen(false)}
+            initialType={shareCardType}
+            metrics={effectiveMetrics}
+            settings={settings}
+            session={shareSession}
+          />
+        </LazyMount>
 
         {/* WHOOP Cycles Calendar Sheet */}
-        <WhoopCalendarSheet
-          isOpen={isCalendarSheetOpen}
-          onClose={() => setIsCalendarSheetOpen(false)}
-          selectedDateStr={selectedDateStr}
-          onSelectDate={(dateStr) => {
-            setSelectedDateStr(dateStr);
-            setDaysHistory(storageService.getDaysHistory(30));
-          }}
-        />
+        <LazyMount open={isCalendarSheetOpen}>
+          <WhoopCalendarSheet
+            isOpen={isCalendarSheetOpen}
+            onClose={() => setIsCalendarSheetOpen(false)}
+            selectedDateStr={selectedDateStr}
+            onSelectDate={(dateStr) => {
+              setSelectedDateStr(dateStr);
+              setDaysHistory(storageService.getDaysHistory(30));
+            }}
+          />
+        </LazyMount>
+
+        {/* WHOOP Official Cloud API OAuth & Token Sync Modal */}
+        <LazyMount open={isCloudApiModalOpen}>
+          <WhoopCloudApiModal
+            isOpen={isCloudApiModalOpen}
+            onClose={() => setIsCloudApiModalOpen(false)}
+            onSyncComplete={() => {
+              setLiveSleepMetrics(sleepEngine.getSleepMetrics(settings, 0));
+              setDaysHistory(storageService.getDaysHistory());
+              refreshSessions();
+            }}
+          />
+        </LazyMount>
 
         
         {/* Real Smart Haptic Alarm Ringing Sheet (Requirement 4) */}
@@ -1413,9 +1547,11 @@ export const App: React.FC = () => {
 
 const WhoopAppRoot: React.FC = () => {
   return (
-    <AuthProvider>
-      <App />
-    </AuthProvider>
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </MotionConfig>
   );
 };
 

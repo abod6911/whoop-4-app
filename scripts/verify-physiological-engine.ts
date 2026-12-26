@@ -62,10 +62,22 @@ async function runPhysiologicalAudit() {
 
   const engine = new BiometricEngine();
   
-  // Baseline fallback when empty buffer (< 3 samples)
+  // Strict Zero-Mock: empty RR buffer (< 3 genuine hardware samples) must return null
   assert(
-    engine.calculateRMSSD() === 65,
-    'Empty RR buffer returns baseline HRV (65 ms) without crashing or NaN'
+    engine.calculateRMSSD() === null,
+    'Empty RR buffer returns null HRV (zero fake 65 ms baseline fallback)'
+  );
+  assert(
+    engine.calculateSDNN() === null,
+    'Empty RR buffer returns null SDNN (zero fake 48 ms fallback)'
+  );
+  assert(
+    engine.calculateRespiratoryRate() === null,
+    'Empty RSA buffer returns null Respiratory Rate (zero fake 14.5 rpm fallback)'
+  );
+  assert(
+    engine.getMeasuredRestingHeartRate() === null,
+    'Unmeasured engine returns null measured RHR (zero fake baseline leak)'
   );
 
   // Ingest known RR sequence: [800, 850, 820, 870] ms

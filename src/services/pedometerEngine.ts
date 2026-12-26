@@ -2,11 +2,18 @@ import { localDateKey } from '../utils/dateKey';
 import { storageService } from './StorageService';
 import { whoopDb } from './whoopDatabase';
 import { stepDetector } from './StepDetector';
+import { nativePedometerService, type NativeStepEvent } from './nativePedometer';
+
+export type StepTrackingSource = 'native_pedometer' | 'imu_hardware' | 'phone_motion' | 'activity_inference';
+export type StrapImuStatus = 'disconnected' | 'awaiting_imu' | 'streaming';
 
 export interface PedometerState {
   steps: number;
-  cadence: number; // steps per minute
-  source: 'imu_hardware' | 'activity_inference';
+  cadence: number; // steps per minute (SPM)
+  distanceKm: number;
+  calories: number;
+  source: StepTrackingSource;
+  strapImuStatus: StrapImuStatus;
   lastStepTimestamp: number;
   activeMovementMinutes: number;
 }
@@ -14,40 +21,96 @@ export interface PedometerState {
 export class PedometerEngine {
   private steps = 0;
   private cadence = 0;
-  private source: 'imu_hardware' | 'activity_inference' = 'imu_hardware';
+  private source: StepTrackingSource = 'imu_hardware';
+  private strapImuStatus: StrapImuStatus = 'disconnected';
   private lastStepTimestamp = 0;
   private recentStepTimestamps: number[] = [];
   private processedEpochs = new Set<string>();
 
+  // Active tracking date key for midnight auto-rollover
+  private activeDateKey: string = localDateKey();
+
   // IMU DSP Filtering & Dynamic Thresholding
-  private accelWindow: number[] = [];
-  private readonly windowSize = 50; // ~1-2 seconds of accelerometer data
-  private lastPeakTime = 0;
-  // Human rhythmic locomotion: 0.8 Hz (1250 ms) to 2.5 Hz (400 ms)
-  private readonly minStepIntervalMs = 400; // 2.5 Hz (~150 steps/min max human bipedal cadence)
-  private readonly maxStepIntervalMs = 1250; // 0.8 Hz (~48 steps/min min human strolling cadence)
-  private dynamicThreshold = 1.15; // in G's
+  private lastStrapBleTimestamp = 0;
 
   // HR & Motion State
   private lastHrTickTime = Date.now();
   private activeSeconds = 0;
   private subscribers = new Set<(state: PedometerState) => void>();
   private isMotionListenerActive = false;
+  private isNativeListenerActive = false;
+  private dayRolloverInterval: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
+    this.activeDateKey = this.getTodayKey();
     this.loadPersistedSteps();
-    this.initDeviceMotionListener();
-    if (typeof window !== 'undefined') {
-      const handleUserGesture = () => {
-        this.requestMotionPermission().catch(() => {});
-        window.removeEventListener('click', handleUserGesture);
-        window.removeEventListener('touchstart', handleUserGesture);
-      };
-      window.addEventListener('click', handleUserGesture, { once: true });
-      window.addEventListener('touchstart', handleUserGesture, { once: true });
+    this.initDayRolloverWatcher();
+    // Strict WHOOP strap-only mode: do NOT auto-start phone DeviceMotion or native phone pedometer.
+    // Steps are accepted strictly from validated WHOOP strap BLE IMU/RSC hardware frames.
+  }
+
+  public setStrapConnectionState(connected: boolean): void {
+    const next: StrapImuStatus = connected
+      ? (Date.now() - this.lastStrapBleTimestamp < 10000 && this.lastStrapBleTimestamp > 0 ? 'streaming' : 'awaiting_imu')
+      : 'disconnected';
+    if (!connected) {
+      this.cadence = 0;
+    }
+    if (this.strapImuStatus !== next) {
+      this.strapImuStatus = next;
+      this.notifySubscribers(this.steps);
     }
   }
 
+  public markStrapImuActive(): void {
+    this.lastStrapBleTimestamp = Date.now();
+    if (this.strapImuStatus !== 'streaming') {
+      this.strapImuStatus = 'streaming';
+      this.notifySubscribers(this.steps);
+    }
+  }
+
+  // --- 1. Primary Source: Native Android Hardware Pedometer ---
+  public async initNativePedometer(): Promise<void> {
+    if (this.isNativeListenerActive) return;
+
+    try {
+      const available = await nativePedometerService.checkAvailability();
+      if (available) {
+        const started = await nativePedometerService.start((event: NativeStepEvent) => {
+          this.handleNativeStepEvent(event);
+        });
+        if (started) {
+          this.isNativeListenerActive = true;
+          this.source = 'native_pedometer';
+        }
+      }
+    } catch (e) {
+      console.warn('[PedometerEngine] Native pedometer init notice:', e);
+    }
+  }
+
+  private handleNativeStepEvent(event: NativeStepEvent): void {
+    this.checkDayRollover();
+    const now = event.timestamp || Date.now();
+    const delta = Math.max(1, event.delta || 1);
+
+    this.steps += delta;
+    this.source = 'native_pedometer';
+    this.lastStepTimestamp = now;
+
+    // Estimate live walking cadence from native events
+    for (let i = 0; i < delta; i++) {
+      this.recentStepTimestamps.push(now);
+    }
+    this.pruneCadenceWindow(now);
+
+    stepDetector.setSteps(this.steps);
+    this.persistSteps();
+    this.notifySubscribers(this.steps);
+  }
+
+  // --- 2. Fallback: Phone Accelerometer (DeviceMotion) ---
   public async requestMotionPermission(): Promise<boolean> {
     if (typeof (DeviceMotionEvent as any)?.requestPermission === 'function') {
       try {
@@ -68,6 +131,15 @@ export class PedometerEngine {
     if (this.isMotionListenerActive) return;
 
     const onMotion = (event: DeviceMotionEvent) => {
+      // Prioritize strap BLE if strap received packets within last 3 seconds
+      if (Date.now() - this.lastStrapBleTimestamp < 3000) {
+        return;
+      }
+      // If native Android hardware pedometer is actively delivering events, defer to it
+      if (this.isNativeListenerActive && this.source === 'native_pedometer' && Date.now() - this.lastStepTimestamp < 2500) {
+        return;
+      }
+
       const acc = event.accelerationIncludingGravity || event.acceleration;
       if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
 
@@ -83,6 +155,41 @@ export class PedometerEngine {
       window.addEventListener('devicemotion', onMotion, { passive: true });
       this.isMotionListenerActive = true;
     } catch {}
+  }
+
+  // --- Automatic Midnight / Day Rollover Watcher ---
+  private initDayRolloverWatcher(): void {
+    if (typeof window === 'undefined') return;
+    if (this.dayRolloverInterval) clearInterval(this.dayRolloverInterval);
+
+    this.dayRolloverInterval = setInterval(() => {
+      this.checkDayRollover();
+    }, 30000); // Check every 30 seconds
+  }
+
+  public checkDayRollover(): boolean {
+    const today = this.getTodayKey();
+    if (today !== this.activeDateKey) {
+      // Midnight has crossed into a new calendar day
+      console.log(`[PedometerEngine] Midnight rollover: ${this.activeDateKey} -> ${today}. Zeroing live steps.`);
+      
+      // Flush previous day's recorded steps
+      this.persistSteps();
+
+      // Reset live counter for new day
+      this.activeDateKey = today;
+      this.steps = 0;
+      this.cadence = 0;
+      this.activeSeconds = 0;
+      this.recentStepTimestamps = [];
+      stepDetector.reset();
+
+      // Check if any steps were already saved for today
+      this.loadPersistedSteps();
+      this.notifySubscribers(this.steps);
+      return true;
+    }
+    return false;
   }
 
   public subscribe(callback: (state: PedometerState) => void): () => void {
@@ -101,7 +208,8 @@ export class PedometerEngine {
     this.setDailySteps(targetSteps);
   }
 
-  public setDailySteps(targetSteps: number, source: 'imu_hardware' | 'activity_inference' = 'imu_hardware'): void {
+  public setDailySteps(targetSteps: number, source: StepTrackingSource = 'imu_hardware'): void {
+    this.checkDayRollover();
     const sanitized = Math.max(0, Math.round(targetSteps));
     this.steps = sanitized;
     this.lastStepTimestamp = Date.now();
@@ -126,6 +234,7 @@ export class PedometerEngine {
     this.cadence = 0;
     this.activeSeconds = 0;
     this.recentStepTimestamps = [];
+    this.activeDateKey = this.getTodayKey();
     this.loadPersistedSteps();
     this.notifySubscribers(this.steps);
   }
@@ -143,6 +252,23 @@ export class PedometerEngine {
   private loadPersistedSteps(): void {
     try {
       const todayKey = this.getTodayKey();
+      const raw = localStorage.getItem(this.getStepStorageKey()) || localStorage.getItem(`whoop_steps_${todayKey}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        // Strict WHOOP strap-only: clear any stale steps recorded from phone motion, native phone pedometer, or HR inference
+        if (parsed && parsed.source && parsed.source !== 'imu_hardware') {
+          this.steps = 0;
+          this.source = 'imu_hardware';
+          stepDetector.setSteps(0);
+          storageService.saveRecordedSteps(todayKey, 0, 'imu_hardware');
+          return;
+        }
+        this.steps = typeof parsed?.steps === 'number' && parsed.steps >= 0 ? parsed.steps : 0;
+        this.source = 'imu_hardware';
+        stepDetector.setSteps(this.steps);
+        return;
+      }
+
       const recorded = storageService.getRecordedSteps(todayKey);
       if (recorded > 0) {
         this.steps = recorded;
@@ -150,19 +276,11 @@ export class PedometerEngine {
         stepDetector.setSteps(recorded);
         return;
       }
-      const raw = localStorage.getItem(this.getStepStorageKey()) || localStorage.getItem(`whoop_steps_${todayKey}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        this.steps = typeof parsed.steps === 'number' && parsed.steps >= 0 ? parsed.steps : 0;
-        this.source = parsed.source || 'imu_hardware';
-        stepDetector.setSteps(this.steps);
-      }
 
-      // Asynchronously check IndexedDB whoopDb.daily_records for persistence across page reloads
+      // Check IndexedDB whoopDb.daily_records for persistence across reloads
       whoopDb.getDailyRecord(todayKey).then((rec) => {
         if (rec && typeof rec.steps === 'number' && rec.steps > this.steps) {
           this.steps = rec.steps;
-          this.source = 'imu_hardware';
           stepDetector.setSteps(rec.steps);
           this.notifySubscribers(this.steps);
         }
@@ -174,23 +292,22 @@ export class PedometerEngine {
 
   public persistSteps(): void {
     try {
-      const todayKey = this.getTodayKey();
+      const todayKey = this.activeDateKey || this.getTodayKey();
       storageService.saveRecordedSteps(todayKey, this.steps, this.source);
       whoopDb.updateTodaySteps(this.steps, this.cadence).catch(() => {});
     } catch {}
   }
 
-  // --- Phone Accelerometer (DeviceMotion) Stream Ingestion ---
-  public ingestPhoneAccel(x: number, y: number, z: number, timestamp = Date.now()): void {
-    // If real hardware IMU has recorded steps in the last 4 seconds, prioritize strap IMU
-    if (this.source === 'imu_hardware' && timestamp - this.lastStepTimestamp < 4000) {
-      return;
-    }
-    this.ingestRawAccel(x, y, z, timestamp, true);
+  // --- Disabled in strict strap-only mode: do not fabricate steps from HR or phone shakes ---
+  public ingestPhoneAccel(_x: number, _y: number, _z: number, _timestamp = Date.now()): void {
+    // Intentionally ignored to enforce strict WHOOP strap-only authentic step tracking
   }
 
-  // --- 1. Real Hardware IMU Stream Ingestion ---
+  // --- Real WHOOP Strap Hardware IMU Stream Ingestion ---
   public ingestRawAccel(x: number, y: number, z: number, timestamp = Date.now(), onWrist = true): void {
+    this.checkDayRollover();
+    this.markStrapImuActive();
+
     if (!onWrist) {
       this.cadence = 0;
       return;
@@ -214,7 +331,7 @@ export class PedometerEngine {
     }
   }
 
-  // --- 2. Activity Time Tracker (Zero Fake HR-to-Step Ingestion) ---
+  // --- Heart Rate & Activity Tracker ---
   public ingestHeartRate(bpm: number, zone: number, timestamp = Date.now(), onWrist = true, _rhrBase = 60): void {
     if (!onWrist || !bpm || bpm <= 0) {
       if (!onWrist && this.cadence > 0) {
@@ -231,9 +348,6 @@ export class PedometerEngine {
       this.activeSeconds += elapsedSec;
     }
 
-    // STRICT HEALTH-TECH SPEC:
-    // Physical steps must come strictly from hardware IMU peak detection or RSC cumulative packets.
-    // We strictly DO NOT synthesize artificial steps from Heart Rate.
     if (timestamp - this.lastStepTimestamp > 3000 && this.cadence > 0) {
       this.cadence = 0;
       this.notifySubscribers();
@@ -248,8 +362,9 @@ export class PedometerEngine {
   public recordSteps(
     count = 1,
     timestamp = Date.now(),
-    source: 'imu_hardware' | 'activity_inference' = 'imu_hardware'
+    source: StepTrackingSource = 'imu_hardware'
   ): void {
+    this.checkDayRollover();
     if (count <= 0) return;
     this.steps += count;
     this.source = source;
@@ -258,16 +373,13 @@ export class PedometerEngine {
       this.recentStepTimestamps.push(timestamp);
     }
     this.pruneCadenceWindow(timestamp);
+    stepDetector.setSteps(this.steps);
     this.notifySubscribers();
     this.persistSteps();
   }
 
-  private recordStep(timestamp: number): void {
-    this.recordSteps(1, timestamp, 'imu_hardware');
-  }
-
   private pruneCadenceWindow(timestamp: number): void {
-    const windowStart = timestamp - 10000; // 10-second rolling window
+    const windowStart = timestamp - 10000;
     this.recentStepTimestamps = this.recentStepTimestamps.filter((t) => t >= windowStart);
 
     if (this.recentStepTimestamps.length >= 2) {
@@ -278,8 +390,9 @@ export class PedometerEngine {
     }
   }
 
-  // Developer Tool: Test Live Step Packet (+1 Step)
+  // Test Live Step Trigger (+1 Step)
   public testLiveStepPacket(): void {
+    this.checkDayRollover();
     stepDetector.recordManualStep();
     this.steps = stepDetector.getSteps();
     this.cadence = stepDetector.getCadence();
@@ -289,23 +402,41 @@ export class PedometerEngine {
     this.notifySubscribers(this.steps);
   }
 
+  /**
+   * Biomechanical distance and step caloric estimation
+   */
+  public calculateDistanceKm(steps: number, heightCm = 178): number {
+    const strideMeters = (heightCm * 0.415) / 100; // Average human bipedal stride length
+    const meters = steps * strideMeters;
+    return Number((meters / 1000).toFixed(2));
+  }
+
+  public calculateCalories(steps: number, weightKg = 75): number {
+    // Standard metabolic formula: ~0.043 kcal per step for 75kg athlete
+    const kcalPerStep = (weightKg * 0.57) / 1000;
+    return Math.round(steps * kcalPerStep);
+  }
+
   public getState(): PedometerState {
+    const user = storageService.getUserSettings();
+    const distanceKm = this.calculateDistanceKm(this.steps, user.heightCm || 178);
+    const calories = this.calculateCalories(this.steps, user.weightKg || 75);
+
     return {
       steps: this.steps,
       cadence: this.cadence,
+      distanceKm,
+      calories,
       source: this.source,
+      strapImuStatus: this.strapImuStatus,
       lastStepTimestamp: this.lastStepTimestamp,
       activeMovementMinutes: Math.round(this.activeSeconds / 60),
     };
   }
 
   // --- Offline Steps Reconciliation & Historical Catch-up ---
-
-  /**
-   * Reconcile cumulative hardware counter upon strap reconnection.
-   * Commits the entire target count immediately and in one transaction into IndexedDB and reactive state.
-   */
   public reconcileCumulativeHardwareSteps(hardwareDailyTotal: number): number {
+    this.checkDayRollover();
     const target = Math.max(0, Math.round(hardwareDailyTotal));
     if (target > 0 && target !== this.steps) {
       const delta = target - this.steps;
@@ -318,53 +449,6 @@ export class PedometerEngine {
       return Math.max(0, delta);
     }
     return 0;
-  }
-
-  /**
-   * Process historical minute-by-minute IMU/cadence buffer offloaded from strap:
-   * Delta Steps = Sum ( Cadence_epoch * Delta_t )
-   * Deduplicates by checking epoch timestamps before appending.
-   * Commits full delta immediately in one bulk transaction.
-   */
-  public reconcileOfflineCadenceEpochs(
-    epochs: Array<{ timestamp: number; cadence: number; durationMinutes?: number }>
-  ): number {
-    let deltaSteps = 0;
-    epochs.forEach((ep) => {
-      const key = `${ep.timestamp}_${ep.cadence}`;
-      if (!this.processedEpochs.has(key)) {
-        this.processedEpochs.add(key);
-        const durationMin = ep.durationMinutes ?? 1;
-        const stepsInEpoch = Math.round(ep.cadence * durationMin);
-        if (stepsInEpoch > 0) {
-          deltaSteps += stepsInEpoch;
-        }
-      }
-    });
-
-    if (deltaSteps > 0) {
-      this.steps += deltaSteps;
-      this.lastStepTimestamp = Date.now();
-      this.source = 'imu_hardware';
-      this.persistSteps();
-      this.notifySubscribers(this.steps);
-    }
-    return deltaSteps;
-  }
-
-  /**
-   * Add a known offline step delta directly in one bulk transaction
-   */
-  public addOfflineStepDelta(
-    delta: number,
-    source: 'imu_hardware' | 'activity_inference' = 'imu_hardware'
-  ): void {
-    if (delta <= 0) return;
-    this.steps += Math.round(delta);
-    this.lastStepTimestamp = Date.now();
-    this.source = source;
-    this.persistSteps();
-    this.notifySubscribers(this.steps);
   }
 
   public resetTodaySteps(): void {

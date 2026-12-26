@@ -78,7 +78,6 @@ export const StrapConnectSheet: React.FC<StrapConnectSheetProps> = ({
     const meta = whoopBleEngine.getMetadata();
     return meta.isCharging ?? metadata.isCharging ?? false;
   });
-  const [simulatedCharging, setSimulatedCharging] = useState<boolean>(false);
 
   useEffect(() => {
     return pedometerEngine.subscribe((state) => {
@@ -123,8 +122,8 @@ export const StrapConnectSheet: React.FC<StrapConnectSheetProps> = ({
 
   const isBleSupported = whoopBleEngine.isSupported();
   const isConnected = metadata.connected;
-  const isCharging = liveIsCharging || metadata.isCharging || simulatedCharging;
-  const displayBattery = isConnected ? (liveBattery ?? metadata.batteryLevel ?? (simulatedCharging ? 88 : null)) : (simulatedCharging ? 88 : null);
+  const isCharging = liveIsCharging || metadata.isCharging;
+  const displayBattery = isConnected ? (liveBattery ?? metadata.batteryLevel ?? null) : null;
 
   const handleCopyUrl = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -291,29 +290,16 @@ export const StrapConnectSheet: React.FC<StrapConnectSheetProps> = ({
                 onTapStrap={handleTapStrap}
               />
 
-              {/* 3. Upgraded Dual Battery Telemetry Cards (Zero Text Clipping!) */}
+              {/* 3. Upgraded Dual Battery Telemetry Cards (Strictly Real State) */}
               <StrapBatteryCards
-                isConnected={isConnected || simulatedCharging}
+                isConnected={isConnected}
                 batteryLevel={displayBattery}
                 isCharging={isCharging}
-                onToggleChargingSimulation={() => {
-                  setSimulatedCharging((prev) => !prev);
-                  setActionFeedback(
-                    simulatedCharging
-                      ? isRtl
-                        ? 'تم فصل حزمة الشاحن (Standby)'
-                        : 'Battery Pack Detached'
-                      : isRtl
-                      ? '⚡ تم تركيب حزمة الشاحن اللاسلكي (Charging)'
-                      : '⚡ Battery Pack Attached & Charging'
-                  );
-                  setTimeout(() => setActionFeedback(null), 3000);
-                }}
               />
 
               {/* 4. Real-time Streaming Bar (when connected) */}
               {isConnected && (
-                <div className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#0D3528]/80 via-[#0B2538]/80 to-[#0D3528]/80 border border-[#16EC06]/30 backdrop-blur-md flex items-center justify-between">
+                <div className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#0D3528]/95 via-[#0B2538]/95 to-[#0D3528]/95 border border-[#16EC06]/30 flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <motion.div
                       animate={{ rotate: 360 }}
@@ -403,7 +389,7 @@ export const StrapConnectSheet: React.FC<StrapConnectSheetProps> = ({
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
-                    className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 py-2 px-4 rounded-full bg-black/90 backdrop-blur-md text-xs font-mono text-[#1EEB00] border border-white/20 shadow-2xl flex items-center gap-2"
+                    className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 py-2 px-4 rounded-full bg-black/95 text-xs font-mono text-[#1EEB00] border border-white/20 shadow-2xl flex items-center gap-2"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#1EEB00]" />
                     <span>{actionFeedback}</span>

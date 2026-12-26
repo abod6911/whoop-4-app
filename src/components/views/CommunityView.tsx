@@ -8,6 +8,7 @@ import type { LiveMetrics, UserSettings } from '../../types/whoop';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { ArticleModal } from '../ArticleModal';
 import { shareWhoopScorecard } from '../../utils/shareScorecard';
+import { getAthleteInitials } from '../../utils/initials';
 
 interface CommunityViewProps {
   metrics: LiveMetrics;
@@ -15,7 +16,7 @@ interface CommunityViewProps {
   onOpenBreathePacer?: () => void;
 }
 
-export const CommunityView: React.FC<CommunityViewProps> = ({
+const CommunityViewComponent: React.FC<CommunityViewProps> = ({
   metrics,
   settings,
   onOpenBreathePacer,
@@ -85,7 +86,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               {isRtl ? 'التعلم والعلوم الرياضية' : 'Learn & Science'}
             </h3>
           </div>
-          <span className="text-[10px] text-zinc-500 font-mono">{isRtl ? 'مرر للمزيد' : 'SWIPE FOR MORE'}</span>
+          <span className="text-[10px] text-zinc-500 font-mono shrink-0 whitespace-nowrap">{isRtl ? 'مرر للمزيد' : 'SWIPE FOR MORE'}</span>
         </div>
 
         <div className="overflow-x-auto flex gap-3 no-scrollbar pb-1">
@@ -136,7 +137,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         </div>
 
         {/* Real Live Metrics Snapshot Grid */}
-        <div className="flex items-center gap-3 p-3 rounded-xl bg-[#16191E] border border-white/5">
+        <div className="flex items-center justify-start gap-3 p-3 rounded-xl bg-[#16191E] border border-white/5 text-start">
           <div
             className="w-10 h-10 rounded-full p-[1.5px] overflow-hidden flex items-center justify-center bg-[#1E2530] flex-shrink-0"
             style={{ border: `2px solid ${settings.avatarColor || '#16EC06'}` }}
@@ -145,15 +146,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               <img src={settings.avatarUrl} alt={settings.name} className="w-full h-full object-cover rounded-full" />
             ) : (
               <span className="text-xs font-black font-condensed text-white">
-                {settings.name?.slice(0, 2).toUpperCase() || 'AB'}
+                {getAthleteInitials(settings.name)}
               </span>
             )}
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-bold text-white font-condensed truncate">
+          <div className="min-w-0 flex flex-col items-start text-start">
+            <div className="text-xs font-bold text-white font-condensed truncate max-w-full">
               {settings.name || 'Athlete'}
             </div>
-            <div className="text-[10px] text-[#00F0FF] font-mono truncate">
+            <div className="text-[10px] text-[#00F0FF] font-mono truncate max-w-full" dir="ltr">
               {settings.handle || '@athlete'}
             </div>
           </div>
@@ -208,3 +209,5 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     </div>
   );
 };
+
+export const CommunityView = React.memo(CommunityViewComponent);

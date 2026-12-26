@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import type { LiveMetrics, UserSettings, DayHistoryRecord, HabitCorrelationStat } from '../../types/whoop';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { journalEngine } from '../../services/journalEngine';
+import { journalEngine, WHOOP_STANDARD_HABITS } from '../../services/journalEngine';
 import { alarmEngine } from '../../services/alarmEngine';
 import { hapticLight, hapticMedium } from '../../utils/haptics';
 
@@ -33,6 +33,7 @@ interface PlanViewProps {
   onOpenSleepPlanner: () => void;
   onOpenAlarmModal?: () => void;
   onOpenDailyJournal?: () => void;
+  onOpenCoachChat?: () => void;
   daysHistory?: DayHistoryRecord[];
 }
 
@@ -45,12 +46,13 @@ interface PlanCard {
   icon: React.ReactNode;
 }
 
-export const PlanView: React.FC<PlanViewProps> = ({
+const PlanViewComponent: React.FC<PlanViewProps> = ({
   metrics,
   settings,
   onOpenSleepPlanner,
   onOpenAlarmModal,
   onOpenDailyJournal,
+  onOpenCoachChat,
   daysHistory,
 }) => {
   const { t, isRtl } = useLanguage();
@@ -249,32 +251,67 @@ export const PlanView: React.FC<PlanViewProps> = ({
     },
   ];
 
-  // 7-Day Performance Synthesis calculations
+  // 7-Day Performance Synthesis calculations (Strict Zero-Mock: null when no real cycles exist)
+  const realDays = (daysHistory || []).filter((d) => d.hasRealData);
   const allStrains = [
     ...(metrics.dailyStrain > 0 ? [metrics.dailyStrain] : []),
-    ...(daysHistory || []).map((d) => d.dayStrain).filter((s) => s > 0),
+    ...realDays.map((d) => d.dayStrain).filter((s) => s > 0),
   ];
-  const avgStrainNum = allStrains.length > 0 ? allStrains.reduce((a, b) => a + b, 0) / allStrains.length : 11.2;
+  const avgStrainNum = allStrains.length > 0 ? allStrains.reduce((a, b) => a + b, 0) / allStrains.length : null;
 
   const allRecoveries = [
     ...(metrics.recoveryScore !== null ? [metrics.recoveryScore] : []),
-    ...(daysHistory || []).map((d) => d.recoveryScore).filter((r): r is number => r !== null && r > 0),
+    ...realDays.map((d) => d.recoveryScore).filter((r): r is number => r !== null && r > 0),
   ];
-  const avgRecoveryNum = allRecoveries.length > 0 ? Math.round(allRecoveries.reduce((a, b) => a + b, 0) / allRecoveries.length) : 68;
+  const avgRecoveryNum = allRecoveries.length > 0 ? Math.round(allRecoveries.reduce((a, b) => a + b, 0) / allRecoveries.length) : null;
+
+  const hasEnoughSynthesis = avgStrainNum !== null || avgRecoveryNum !== null;
 
   // Training Status Classification
-  const trainingStatus =
-    avgRecoveryNum >= 67 && avgStrainNum >= 12
-      ? { labelEn: 'Optimal Training', labelAr: 'تدريب مثالي متوازن', color: '#16EC06', descEn: 'High strain effectively matched by restorative autonomic recovery.', descAr: 'جهد بدني عالٍ متوازن بامتياز مع تعافي جهازي عميق.' }
-      : avgRecoveryNum < 40 && avgStrainNum >= 13
-      ? { labelEn: 'Overreaching', labelAr: 'إجهاد بدني متزايد', color: '#FF3344', descEn: 'Cardiovascular load exceeds recovery capacity. Prioritize sleep & deload.', descAr: 'الجهد يفوق سعة التعافي الحالية. ركّز على النوم وتخفيف الحمل.' }
-      : avgRecoveryNum >= 67 && avgStrainNum < 9
-      ? { labelEn: 'Restorative / Deload', labelAr: 'استشفائي وإعادة شحن', color: '#00A3FF', descEn: 'Prime physiological readiness. Room for significant cardiovascular stimulus.', descAr: 'جاهزية عصبية عالية مع قابلية لتحمل تمارين مرتفعة الكثافة.' }
-      : { labelEn: 'Maintaining Base', labelAr: 'حفاظ على اللياقة الأساسية', color: '#FFDE00', descEn: 'Consistent volume supporting cardiovascular fitness preservation.', descAr: 'حجم تدريبي متسق يدعم الحفاظ على الكفاءة الهوائية.' };
+  const trainingStatus = !hasEnoughSynthesis
+    ? {
+        labelEn: 'Calibrating',
+        labelAr: 'قيد المعايرة',
+        color: '#71717A',
+        descEn: 'Wear your WHOOP strap or sync official cycles to unlock your 7-day training synthesis.',
+        descAr: 'ارتدِ سوار WHOOP أو زامن دوراتك الرسمية لفتح تحليل الأداء الأسبوعي.',
+      }
+    : avgRecoveryNum !== null && avgStrainNum !== null && avgRecoveryNum >= 67 && avgStrainNum >= 12
+    ? { labelEn: 'Optimal Training', labelAr: 'تدريب مثالي متوازن', color: '#16EC06', descEn: 'High strain effectively matched by restorative autonomic recovery.', descAr: 'جهد بدني عالٍ متوازن بامتياز مع تعافي جهازي عميق.' }
+    : avgRecoveryNum !== null && avgStrainNum !== null && avgRecoveryNum < 40 && avgStrainNum >= 13
+    ? { labelEn: 'Overreaching', labelAr: 'إجهاد بدني متزايد', color: '#FF3344', descEn: 'Cardiovascular load exceeds recovery capacity. Prioritize sleep & deload.', descAr: 'الجهد يفوق سعة التعافي الحالية. ركّز على النوم وتخفيف الحمل.' }
+    : avgRecoveryNum !== null && avgStrainNum !== null && avgRecoveryNum >= 67 && avgStrainNum < 9
+    ? { labelEn: 'Restorative / Deload', labelAr: 'استشفائي وإعادة شحن', color: '#00A3FF', descEn: 'Prime physiological readiness. Room for significant cardiovascular stimulus.', descAr: 'جاهزية عصبية عالية مع قابلية لتحمل تمارين مرتفعة الكثافة.' }
+    : { labelEn: 'Maintaining Base', labelAr: 'حفاظ على اللياقة الأساسية', color: '#FFDE00', descEn: 'Consistent volume supporting cardiovascular fitness preservation.', descAr: 'حجم تدريبي متسق يدعم الحفاظ على الكفاءة الهوائية.' };
 
-  const bestRecoveryDay = [...(daysHistory || [])].sort((a, b) => (b.recoveryScore || 0) - (a.recoveryScore || 0))[0];
-  const highestStrainDay = [...(daysHistory || [])].sort((a, b) => (b.dayStrain || 0) - (a.dayStrain || 0))[0];
-  const totalWeeklySteps = (daysHistory || []).slice(0, 7).reduce((sum, d) => sum + (d.steps || 0), metrics.steps || 0);
+  const bestRecoveryDay = realDays.filter((d) => d.recoveryScore !== null && d.recoveryScore > 0).sort((a, b) => (b.recoveryScore || 0) - (a.recoveryScore || 0))[0];
+  const highestStrainDay = realDays.filter((d) => d.dayStrain > 0).sort((a, b) => b.dayStrain - a.dayStrain)[0];
+  const totalWeeklySteps = realDays.slice(0, 7).reduce((sum, d) => sum + (d.steps || 0), 0) || (metrics.steps || 0);
+
+  // Real sleep consistency computed from stored bedtime minutes (null if < 2 nights)
+  const sleepBedMinutes = realDays
+    .slice(0, 7)
+    .map((d) => d.bedtime)
+    .filter((b): b is string => typeof b === 'string' && b.includes(':'))
+    .map((b) => {
+      const m = b.match(/(\d{1,2}):(\d{2})/);
+      if (!m) return null;
+      let h = parseInt(m[1], 10);
+      const min = parseInt(m[2], 10);
+      const isPm = /pm|م/i.test(b);
+      const isAm = /am|ص/i.test(b);
+      if (isPm && h < 12) h += 12;
+      if (isAm && h === 12) h = 0;
+      const total = h * 60 + min;
+      return total < 720 ? total + 1440 : total; // wrap post-midnight
+    })
+    .filter((v): v is number => v !== null);
+  const sleepVarianceMin = sleepBedMinutes.length >= 2
+    ? Math.round(Math.max(...sleepBedMinutes) - Math.min(...sleepBedMinutes))
+    : null;
+  const sleepConsistencyPct = sleepVarianceMin !== null
+    ? Math.max(20, Math.min(100, Math.round(100 - sleepVarianceMin * 0.4)))
+    : null;
 
   return (
     <div className="space-y-4 pb-12 select-none">
@@ -369,7 +406,11 @@ export const PlanView: React.FC<PlanViewProps> = ({
               </div>
               <div className="flex justify-between text-[10px] font-mono text-zinc-400">
                 <span style={{ color: activeTheme.accent }} className="font-bold">
-                  {isRtl ? `تم إنجاز ${progressPct}%` : `${progressPct}% achieved`}
+                  {isRtl ? (
+                    <>تم إنجاز <span dir="ltr">{progressPct}%</span></>
+                  ) : (
+                    `${progressPct}% achieved`
+                  )}
                 </span>
                 <span>
                   {isRtl
@@ -384,7 +425,9 @@ export const PlanView: React.FC<PlanViewProps> = ({
               <div className="flex items-center justify-between gap-1">
                 {[1, 2, 3, 4, 5, 6, 7].map((d) => {
                   const { isPast, isToday, isUpcoming, isCompleted } = getDayStatus(d);
-                  const dayLetter = ['M', 'T', 'W', 'T', 'F', 'S', 'S'][d - 1];
+                  const dayLetter = isRtl
+                    ? ['إ', 'ث', 'ر', 'خ', 'ج', 'س', 'ح'][d - 1]
+                    : ['M', 'T', 'W', 'T', 'F', 'S', 'S'][d - 1];
 
                   return (
                     <div key={d} className="flex flex-col items-center gap-1.5 flex-1 min-w-0">
@@ -451,18 +494,25 @@ export const PlanView: React.FC<PlanViewProps> = ({
                 <div className="w-9 h-9 rounded-xl bg-[#7B61FF]/15 border border-[#7B61FF]/30 flex items-center justify-center text-[#00F0FF] flex-shrink-0 group-hover:scale-105 transition-transform">
                   <Moon className="w-4 h-4" />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="text-xs font-black uppercase text-white font-condensed tracking-wide flex items-center gap-1.5">
                     <span>{isRtl ? 'مخطط النوم' : 'Sleep Planner'}</span>
                   </div>
-                  <div className="text-[10px] font-mono mt-0.5 truncate flex items-center gap-1.5" dir="ltr">
-                    <span className="text-[#00F0FF] font-bold">
-                      {isRtl ? `النوم ${bedtimeStr}` : `Bedtime ${bedtimeStr}`}
-                    </span>
-                    <span className="text-zinc-600 select-none">•</span>
-                    <span className="text-zinc-300">
-                      {isRtl ? `احتياج ${sleepNeedFormatted}` : `${sleepNeedFormatted} Need`}
-                    </span>
+                  <div className="text-[10px] font-mono mt-0.5 space-y-0.5 leading-snug">
+                    <div className="text-[#00F0FF] font-bold">
+                      {isRtl ? (
+                        <>النوم: <span dir="ltr">{bedtimeStr}</span></>
+                      ) : (
+                        `Bedtime ${bedtimeStr}`
+                      )}
+                    </div>
+                    <div className="text-zinc-300">
+                      {isRtl ? (
+                        <>الاحتياج: <span dir="ltr">{sleepNeedFormatted}</span></>
+                      ) : (
+                        `${sleepNeedFormatted} Need`
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -510,6 +560,37 @@ export const PlanView: React.FC<PlanViewProps> = ({
               <ChevronRight className={`w-4 h-4 text-zinc-500 group-hover:text-white transition-colors flex-shrink-0 ${isRtl ? 'rotate-180' : ''}`} />
             </button>
           </div>
+
+          {/* WHOOP Coach Weekly Advisor Card */}
+          {onOpenCoachChat && (
+            <button
+              onClick={() => {
+                hapticLight();
+                onOpenCoachChat();
+              }}
+              className="w-full p-3.5 sm:p-4 rounded-[22px] bg-gradient-to-r from-[#00F0FF]/10 via-[#16191E] to-[#16191E] border border-[#00F0FF]/30 hover:border-[#00F0FF]/60 flex items-center justify-between transition-all duration-200 active:scale-[0.98] group cursor-pointer text-start shadow-md"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#00F0FF]/20 border border-[#00F0FF]/40 flex items-center justify-center text-[#00F0FF] flex-shrink-0 group-hover:scale-110 transition-transform shadow-[0_0_10px_rgba(0,240,255,0.25)]">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-black uppercase text-white font-condensed tracking-wide flex items-center gap-1.5">
+                    <span>{isRtl ? 'استشر مدرب WHOOP بشأن خطتك' : 'Ask WHOOP Coach About This Plan'}</span>
+                    <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#00F0FF]/20 text-[#00F0FF] font-bold">
+                      AI
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-zinc-300 font-sans mt-0.5 leading-snug">
+                    {isRtl
+                      ? 'تحليل جاهزيتك، توقيت التمارين، وتوزيع أيام التعافي بدقة'
+                      : 'Optimize training days, recovery scheduling & weekly strain'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className={`w-4 h-4 text-zinc-400 group-hover:text-white transition-colors flex-shrink-0 ${isRtl ? 'rotate-180' : ''}`} />
+            </button>
+          )}
 
           {/* 4. Available Protocols Selection List with Dynamic Micro-Progress & Domain Themes */}
           <div className="space-y-2.5">
@@ -616,9 +697,11 @@ export const PlanView: React.FC<PlanViewProps> = ({
                   {isRtl ? 'متوسط الجهد (7 أيام)' : '7-Day Avg Strain'}
                 </span>
                 <span className="text-3xl font-black font-condensed text-[#00A3FF] tabular-nums mt-0.5 block" dir="ltr">
-                  {avgStrainNum.toFixed(1)}
+                  {avgStrainNum !== null ? avgStrainNum.toFixed(1) : '--'}
                 </span>
-                <span className="text-[9px] text-zinc-500 font-mono">Target: 10.0 - 14.0</span>
+                <span className="text-[9px] text-zinc-500 font-mono">
+                  {isRtl ? 'النطاق المثالي: 10.0 - 14.0' : 'Target: 10.0 - 14.0'}
+                </span>
               </div>
 
               <div className="p-3.5 rounded-2xl bg-[#0B0D10] border border-white/5">
@@ -626,9 +709,17 @@ export const PlanView: React.FC<PlanViewProps> = ({
                   {isRtl ? 'متوسط التعافي (7 أيام)' : '7-Day Avg Recovery'}
                 </span>
                 <span className="text-3xl font-black font-condensed text-[#16EC06] tabular-nums mt-0.5 block" dir="ltr">
-                  {avgRecoveryNum}%
+                  {avgRecoveryNum !== null ? `${avgRecoveryNum}%` : '--'}
                 </span>
-                <span className="text-[9px] text-zinc-500 font-mono">{avgRecoveryNum >= 67 ? 'Green Zone' : 'Restorative'}</span>
+                <span className="text-[9px] text-zinc-500 font-mono">
+                  {avgRecoveryNum === null
+                    ? (isRtl ? 'بانتظار أول دورة' : 'Awaiting Data')
+                    : avgRecoveryNum >= 67
+                    ? (isRtl ? 'منطقة خضراء' : 'Green Zone')
+                    : avgRecoveryNum >= 34
+                    ? (isRtl ? 'منطقة صفراء' : 'Yellow Zone')
+                    : (isRtl ? 'منطقة حمراء' : 'Red Zone')}
+                </span>
               </div>
             </div>
 
@@ -639,25 +730,38 @@ export const PlanView: React.FC<PlanViewProps> = ({
 
           {/* Sleep Consistency & Regularity Card */}
           <div className="p-4 rounded-[22px] bg-[#16191E] border border-white/5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Moon className="w-4 h-4 text-[#38BDF8]" />
-                <span className="text-xs font-black uppercase text-white font-condensed">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Moon className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                <span className="text-xs font-black uppercase text-white font-condensed truncate">
                   {isRtl ? 'اتساق وانتظام مواعيد النوم' : 'Sleep Consistency Score'}
                 </span>
               </div>
-              <span className="text-sm font-black font-condensed text-[#38BDF8] tabular-nums" dir="ltr">
-                88% {isRtl ? 'اتساق' : 'Consistency'}
+              <span className="text-sm font-black font-condensed text-[#38BDF8] tabular-nums shrink-0" dir="ltr">
+                {sleepConsistencyPct !== null ? `${sleepConsistencyPct}%` : '--'}
               </span>
             </div>
 
             <div className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-[#38BDF8] to-[#16EC06] rounded-full" style={{ width: '88%' }} />
+              <div
+                className="h-full bg-gradient-to-r from-[#38BDF8] to-[#16EC06] rounded-full transition-all duration-500"
+                style={{ width: `${sleepConsistencyPct ?? 0}%` }}
+              />
             </div>
 
             <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 pt-1">
-              <span>{isRtl ? 'تباين وقت النوم: ±24 دقيقة' : 'Bedtime Variance: ±24 min'}</span>
-              <span className="text-[#16EC06] font-bold">{isRtl ? 'إيقاع بيولوجي مستقر' : 'Stable Circadian Rhythm'}</span>
+              <span>
+                {sleepVarianceMin !== null
+                  ? (isRtl ? `تباين وقت النوم: ±${sleepVarianceMin} دقيقة` : `Bedtime Variance: ±${sleepVarianceMin} min`)
+                  : (isRtl ? 'بانتظار تسجيل ليلتين على الأقل' : 'Requires 2+ logged nights')}
+              </span>
+              <span className={sleepConsistencyPct !== null ? 'text-[#16EC06] font-bold' : 'text-zinc-500'}>
+                {sleepConsistencyPct === null
+                  ? (isRtl ? 'قيد المعايرة' : 'Calibrating')
+                  : sleepConsistencyPct >= 75
+                  ? (isRtl ? 'إيقاع مستقر' : 'Stable Rhythm')
+                  : (isRtl ? 'تفاوت متوسط' : 'Moderate Variance')}
+              </span>
             </div>
           </div>
 
@@ -674,14 +778,14 @@ export const PlanView: React.FC<PlanViewProps> = ({
               <div className="p-2.5 bg-[#0B0D10] rounded-xl border border-white/5">
                 <span className="text-[9px] text-zinc-400 uppercase block">{isRtl ? 'أعلى تعافي' : 'Best Recovery'}</span>
                 <span className="text-sm font-black text-[#16EC06] mt-0.5 block" dir="ltr">
-                  {bestRecoveryDay?.recoveryScore ? `${bestRecoveryDay.recoveryScore}%` : '88%'}
+                  {bestRecoveryDay?.recoveryScore ? `${bestRecoveryDay.recoveryScore}%` : '--'}
                 </span>
               </div>
 
               <div className="p-2.5 bg-[#0B0D10] rounded-xl border border-white/5">
                 <span className="text-[9px] text-zinc-400 uppercase block">{isRtl ? 'أعلى جهد' : 'Max Strain'}</span>
                 <span className="text-sm font-black text-[#00A3FF] mt-0.5 block" dir="ltr">
-                  {highestStrainDay?.dayStrain ? `${highestStrainDay.dayStrain.toFixed(1)}` : '15.6'}
+                  {highestStrainDay?.dayStrain ? `${highestStrainDay.dayStrain.toFixed(1)}` : '--'}
                 </span>
               </div>
 
@@ -700,12 +804,12 @@ export const PlanView: React.FC<PlanViewProps> = ({
       {subTab === 'overview' && (
         <div className="space-y-3.5">
           {/* Header & Quick Log CTA */}
-          <div className="p-4 rounded-[22px] bg-[#12151A] border border-white/5 flex items-center justify-between">
-            <div>
+          <div className="p-4 rounded-[22px] bg-[#12151A] border border-white/5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-[#16EC06]" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-white font-condensed">
-                  {isRtl ? 'تأثير العادات على التعافي (Journal Impacts)' : 'Behavioral Recovery Impacts'}
+                <BookOpen className="w-4 h-4 text-[#16EC06] shrink-0" />
+                <h3 className="text-xs font-black uppercase tracking-wider text-white font-condensed truncate">
+                  {isRtl ? 'تأثير العادات على التعافي' : 'Behavioral Recovery Impacts'}
                 </h3>
               </div>
               <p className="text-[10px] text-zinc-400 font-sans mt-0.5">
@@ -719,33 +823,48 @@ export const PlanView: React.FC<PlanViewProps> = ({
                   hapticLight();
                   onOpenDailyJournal();
                 }}
-                className="px-3 py-1.5 rounded-full bg-[#16EC06]/15 hover:bg-[#16EC06]/25 border border-[#16EC06]/30 text-[#16EC06] text-[10px] font-condensed font-black uppercase tracking-wider flex items-center gap-1 active:scale-95 transition-all"
+                className="px-3 py-1.5 rounded-full bg-[#16EC06]/15 hover:bg-[#16EC06]/25 border border-[#16EC06]/30 text-[#16EC06] text-[10px] font-condensed font-black uppercase tracking-wider flex items-center gap-1 active:scale-95 transition-all shrink-0 whitespace-nowrap"
               >
                 <Plus className="w-3 h-3" />
-                <span>{isRtl ? 'تسجيل عادات اليوم' : 'Log Today'}</span>
+                <span>{isRtl ? 'تسجيل اليوم' : 'Log Today'}</span>
               </button>
             )}
           </div>
 
-          {/* Horizontal Impact Bars List (Authentic WHOOP Impacts View) */}
+          {/* Horizontal Impact Bars List (Strict Zero-Mock: only real computed correlations) */}
           <div className="p-4 rounded-[22px] bg-[#16191E] border border-white/5 space-y-3">
             <div className="flex items-center justify-between text-[10px] font-condensed font-bold uppercase text-zinc-400 border-b border-white/5 pb-2">
               <span>{isRtl ? 'السلوك / العادة المسجلة' : 'Habit / Lifestyle Behavior'}</span>
               <span>{isRtl ? 'التأثير على التعافي' : 'Recovery Impact'}</span>
             </div>
 
+            {correlations.length === 0 ? (
+              <div className="py-6 text-center space-y-2">
+                <BookOpen className="w-7 h-7 text-zinc-600 mx-auto" />
+                <div className="text-xs font-bold text-white">
+                  {isRtl ? 'بانتظار بيانات كافية لحساب الارتباطات' : 'Awaiting Enough Real Data'}
+                </div>
+                <p className="text-[11px] text-zinc-400 leading-relaxed max-w-xs mx-auto">
+                  {isRtl
+                    ? 'سجّل عاداتك اليومية لـ 3 أيام على الأقل بالتزامن مع قراءات تعافي حقيقية من السوار لحساب تأثير كل عادة عليك بدقة بدون أرقام تقديرية.'
+                    : 'Log your daily habits for at least 3 days paired with real Recovery scores from your strap to unlock personal statistical correlations.'}
+                </p>
+              </div>
+            ) : (
             <div className="space-y-2.5">
               {correlations.map((item) => {
                 const isPos = item.impactPercent > 0;
                 const isNeg = item.impactPercent < 0;
                 const absImpact = Math.min(25, Math.abs(item.impactPercent));
                 const barWidthPct = Math.round((absImpact / 25) * 100);
+                const habitDef = WHOOP_STANDARD_HABITS.find((h) => h.id === item.habitId);
+                const displayTitle = habitDef ? (isRtl ? habitDef.titleAr : habitDef.titleEn) : item.title;
 
                 return (
                   <div key={item.habitId} className="space-y-1">
                     <div className="flex items-center justify-between text-xs font-condensed">
                       <span className="text-zinc-200 font-bold truncate max-w-[200px]">
-                        {item.title}
+                        {displayTitle}
                       </span>
                       <div className="flex items-center gap-1 font-mono font-bold" dir="ltr">
                         {isPos ? (
@@ -782,9 +901,12 @@ export const PlanView: React.FC<PlanViewProps> = ({
                 );
               })}
             </div>
+            )}
           </div>
         </div>
       )}
     </div>
   );
 };
+
+export const PlanView = React.memo(PlanViewComponent);

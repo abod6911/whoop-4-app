@@ -16,6 +16,26 @@ const config: CapacitorConfig = {
         noDeviceFound: 'No WHOOP strap found',
       },
     },
+    StatusBar: {
+      backgroundColor: '#0A0C0F',
+      style: 'DARK',
+      overlaysWebView: false,
+    },
+    SplashScreen: {
+      launchShowDuration: 1200,
+      launchAutoHide: true,
+      backgroundColor: '#000000',
+      showSpinner: false,
+      androidScaleType: 'CENTER_CROP',
+      splashFullScreen: true,
+      splashImmersive: true,
+      androidFadeDuration: 300,
+      androidFadeOutDuration: 300,
+    },
+    LocalNotifications: {
+      smallIcon: 'ic_stat_icon_config_sample',
+      iconColor: '#16EC06',
+    },
   },
 };
 

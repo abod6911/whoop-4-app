@@ -54,9 +54,10 @@ interface SleepViewProps {
   onSimulateSleep?: () => void;
   onActivateRealSleep?: () => void;
   onOpenAlarmModal?: () => void;
+  onOpenCoachChat?: () => void;
 }
 
-export const SleepView: React.FC<SleepViewProps> = ({
+const SleepViewComponent: React.FC<SleepViewProps> = ({
   metrics,
   sleepData,
   daysHistory,
@@ -67,6 +68,7 @@ export const SleepView: React.FC<SleepViewProps> = ({
   onSimulateSleep,
   onActivateRealSleep,
   onOpenAlarmModal,
+  onOpenCoachChat,
 }) => {
   const { t, isRtl, dayNames } = useLanguage();
   const perf = sleepData.sleepPerformance;
@@ -307,7 +309,7 @@ export const SleepView: React.FC<SleepViewProps> = ({
   const scheduleWake = timeline.length >= 2 ? formatTime12h(timeline[timeline.length - 1].timestamp) : formatTime12h(sleepData.wakeTime);
   const sleepScheduleText = (scheduleBed !== '--' && scheduleWake !== '--')
     ? `${scheduleBed} - ${scheduleWake}`
-    : (hoursAsleep !== null ? (isRtl ? '11:30 م - 07:05 ص' : '11:30 PM - 07:05 AM') : (isRtl ? '11:25 م - 07:15 ص (تقدير ليلي)' : '11:25 PM - 07:15 AM (Estimated)'));
+    : '--';
 
   const isSyncing = Boolean(metadata?.isSyncing);
   const isConnected = Boolean(metadata?.connected);
@@ -428,8 +430,8 @@ export const SleepView: React.FC<SleepViewProps> = ({
             <div className="w-7 h-7 rounded-lg bg-[#38BDF8]/10 border border-[#38BDF8]/20 flex items-center justify-center shrink-0">
               <Moon className="w-3.5 h-3.5 text-[#38BDF8]" />
             </div>
-            <span className="text-white font-black tracking-wide truncate text-xs sm:text-sm">
-              {t('sleepPerformance')}
+            <span className="text-white font-black tracking-wide whitespace-nowrap text-xs sm:text-sm">
+              {isRtl ? 'النوم' : t('sleepPerformance')}
             </span>
           </div>
 
@@ -440,15 +442,15 @@ export const SleepView: React.FC<SleepViewProps> = ({
                 onClick={onSyncSleep}
                 disabled={isSyncing}
                 title={isRtl ? 'مزامنة السوار' : 'Sync Strap'}
-                className="flex items-center gap-1.5 font-condensed tracking-wider text-[#38BDF8] hover:text-white px-2 sm:px-2.5 py-1 min-h-[34px] rounded-lg bg-[#38BDF8]/10 hover:bg-[#38BDF8]/20 border border-[#38BDF8]/25 transition-all active:scale-[0.98] disabled:opacity-60 text-[11px] sm:text-xs font-bold"
+                className="flex items-center gap-1 font-condensed tracking-wider text-[#38BDF8] hover:text-white px-2.5 py-1 min-h-[34px] rounded-lg bg-[#38BDF8]/10 hover:bg-[#38BDF8]/20 border border-[#38BDF8]/25 transition-all active:scale-[0.98] disabled:opacity-60 text-[11px] font-bold whitespace-nowrap"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-[#16EC06]' : 'text-[#38BDF8]'}`} />
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin text-[#16EC06]' : 'text-[#38BDF8]'}`} />
                 <span>
                   {isSyncing
                     ? (metadata?.syncChunksReceived !== undefined && metadata?.syncTotalChunks
                         ? `${metadata.syncChunksReceived}/${metadata.syncTotalChunks}`
-                        : (isRtl ? 'جاري السحب...' : 'Syncing...'))
-                    : (isRtl ? 'مزامنة السوار' : 'Sync')}
+                        : (isRtl ? 'مزامنة...' : 'Syncing...'))
+                    : (isRtl ? 'مزامنة' : 'Sync')}
                 </span>
               </button>
             )}
@@ -510,20 +512,6 @@ export const SleepView: React.FC<SleepViewProps> = ({
                       <div className="flex-1 text-start">
                         <div>{isRtl ? 'سحابة WHOOP Developer API' : 'WHOOP Cloud API'}</div>
                         <div className="text-[10px] text-zinc-500 font-sans font-normal">{isRtl ? 'مزامنة السحابة الرسمية' : 'Official cloud sync'}</div>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setIsSyncToolsOpen(false);
-                        sleepEngine.reconcileNocturnalGap();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-xs font-condensed font-bold transition-colors"
-                    >
-                      <Moon className="w-4 h-4 text-[#38BDF8] flex-shrink-0" />
-                      <div className="flex-1 text-start">
-                        <div>{isRtl ? 'تقدير الفجوة الليلية' : 'Reconcile Nocturnal Gap'}</div>
-                        <div className="text-[10px] text-zinc-500 font-sans font-normal">{isRtl ? 'حساب فترة انقطاع البلوتوث' : 'Estimate offline disconnect'}</div>
                       </div>
                     </button>
 
@@ -755,43 +743,34 @@ export const SleepView: React.FC<SleepViewProps> = ({
                 </button>
 
                 {/* Secondary Sync Options (Unified 3-column with consistent typography & muted surfaces) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {/* Option A: Bluetooth Strap */}
                   {isConnected ? (
                     <button
                       onClick={onSyncSleep}
                       disabled={isSyncing}
-                      className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 text-zinc-300 hover:text-white text-xs font-condensed font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95"
+                      className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-condensed font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-normal leading-tight"
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${isSyncing ? 'animate-spin text-purple-400' : ''}`} />
-                      <span className="truncate">{isRtl ? 'سحب من السوار (BLE)' : 'Strap Offload'}</span>
+                      <RefreshCw className={`w-3.5 h-3.5 shrink-0 text-zinc-400 ${isSyncing ? 'animate-spin text-purple-400' : ''}`} />
+                      <span>{isRtl ? 'سحب من السوار' : 'Strap Sync'}</span>
                     </button>
                   ) : (
                     <button
                       onClick={onConnectStrap}
-                      className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 text-zinc-300 hover:text-white text-xs font-condensed font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95"
+                      className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-condensed font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-normal leading-tight"
                     >
-                      <Bluetooth className="w-3.5 h-3.5 text-zinc-400" />
-                      <span className="truncate">{isRtl ? 'ربط السوار (Bluetooth)' : 'Pair Strap'}</span>
+                      <Bluetooth className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
+                      <span>{isRtl ? 'ربط السوار' : 'Pair Strap'}</span>
                     </button>
                   )}
 
                   {/* Option B: WHOOP Cloud API */}
                   <button
                     onClick={() => setIsCloudApiModalOpen(true)}
-                    className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 text-zinc-300 hover:text-white text-xs font-condensed font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95"
+                    className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-condensed font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-normal leading-tight"
                   >
-                    <Cloud className="w-3.5 h-3.5 text-zinc-400" />
-                    <span className="truncate">{isRtl ? 'سحابة WHOOP API' : 'WHOOP Cloud'}</span>
-                  </button>
-
-                  {/* Option C: Nocturnal Gap */}
-                  <button
-                    onClick={() => sleepEngine.reconcileNocturnalGap()}
-                    className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 text-zinc-300 hover:text-white text-xs font-condensed font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95"
-                  >
-                    <Moon className="w-3.5 h-3.5 text-zinc-400" />
-                    <span className="truncate">{isRtl ? 'تقدير الفجوة الليلية' : 'Nocturnal Gap'}</span>
+                    <Cloud className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
+                    <span>{isRtl ? 'سحابة WHOOP' : 'WHOOP Cloud'}</span>
                   </button>
                 </div>
 
@@ -923,14 +902,42 @@ export const SleepView: React.FC<SleepViewProps> = ({
           </div>
           <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-[#38BDF8] tracking-wide" dir="ltr">
             <bdi className="tabular-nums px-2 py-0.5 rounded-md bg-white/5 border border-white/5">
-              {scheduleBed !== '--' ? scheduleBed : (isRtl ? '11:25 م' : '11:25 PM')}
+              {scheduleBed}
             </bdi>
             <span className="text-zinc-500 font-sans font-bold select-none">→</span>
             <bdi className="tabular-nums px-2 py-0.5 rounded-md bg-white/5 border border-white/5">
-              {scheduleWake !== '--' ? scheduleWake : (isRtl ? '07:15 ص' : '07:15 AM')}
+              {scheduleWake}
             </bdi>
           </div>
         </div>
+
+        {/* WHOOP Coach Sleep AI Advisor Prompt */}
+        {onOpenCoachChat && (
+          <button
+            onClick={onOpenCoachChat}
+            className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-[#00F0FF]/15 via-[#16191E] to-[#16191E] border border-[#00F0FF]/35 hover:border-[#00F0FF]/60 flex items-center justify-between text-start transition-all duration-200 active:scale-[0.98] group cursor-pointer shadow-md"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#00F0FF]/20 border border-[#00F0FF]/40 flex items-center justify-center text-[#00F0FF] group-hover:scale-110 transition-transform">
+                <Sparkles className="w-4 h-4 text-[#00F0FF]" />
+              </div>
+              <div>
+                <div className="text-xs font-black uppercase text-white font-condensed tracking-wide flex items-center gap-1.5">
+                  <span>{isRtl ? 'اسأل مدرب WHOOP عن بنية نومك' : 'Analyze Sleep with WHOOP Coach'}</span>
+                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#00F0FF]/20 text-[#00F0FF] font-bold">
+                    AI
+                  </span>
+                </div>
+                <div className="text-[10px] text-zinc-300 font-sans mt-0.5">
+                  {isRtl
+                    ? 'تحليل النوم العميق والأحلام، دين الإجهاد، وتوقيت إيقاف القهوة'
+                    : 'Deep/REM architecture, strain debt & caffeine cutoff analysis'}
+                </div>
+              </div>
+            </div>
+            <ChevronRight className={`w-4 h-4 text-zinc-400 group-hover:text-white transition-colors ${isRtl ? 'rotate-180' : ''}`} />
+          </button>
+        )}
 
         
         {/* Smart Haptic Wake Alarm Status Card (Requirement 4) */}
@@ -1185,3 +1192,5 @@ export const SleepView: React.FC<SleepViewProps> = ({
     </div>
   );
 };
+
+export const SleepView = React.memo(SleepViewComponent);

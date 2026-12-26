@@ -123,24 +123,9 @@ export const StrapBatteryCards: React.FC<StrapBatteryCardsProps> = ({
         </div>
       </div>
 
-      {/* 2. Right Card: Battery Pack Card (Wireless Charger) */}
+      {/* 2. Right Card: Battery Pack Card (Wireless Charger — strictly real state, no simulation) */}
       <div
-        onClick={() => {
-          if (onToggleChargingSimulation) {
-            hapticMedium();
-            onToggleChargingSimulation();
-          }
-        }}
-        className={`bg-[#12161D] border-t border-white/20 border-r border-b border-l border-white/5 hover:border-white/20 rounded-2xl p-4 flex flex-col justify-between relative overflow-hidden transition-all shadow-md ${
-          onToggleChargingSimulation ? 'cursor-pointer active:scale-[0.98]' : ''
-        }`}
-        title={
-          onToggleChargingSimulation
-            ? isRtl
-              ? 'انقر لمحاكاة تركيب / فصل حزمة الشاحن'
-              : 'Tap to simulate attaching/detaching battery pack'
-            : undefined
-        }
+        className="bg-[#12161D] border-t border-white/20 border-r border-b border-l border-white/5 rounded-2xl p-4 flex flex-col justify-between relative overflow-hidden transition-all shadow-md"
       >
         <div>
           {/* Card Header */}

@@ -42,7 +42,7 @@ interface StrainViewProps {
   onOpenStrengthTrainer?: () => void;
 }
 
-export const StrainView: React.FC<StrainViewProps> = ({
+const StrainViewComponent: React.FC<StrainViewProps> = ({
   metrics,
   zones,
   daysHistory,
@@ -521,3 +521,5 @@ export const StrainView: React.FC<StrainViewProps> = ({
     </div>
   );
 };
+
+export const StrainView = React.memo(StrainViewComponent);

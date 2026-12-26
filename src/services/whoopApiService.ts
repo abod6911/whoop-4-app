@@ -601,6 +601,118 @@ export class WhoopApiService {
     return null;
   }
 
+  // =========================================================================
+  // Official WHOOP API v1 Multi-Endpoint Sync (Recovery, Cycles, Workouts)
+  // =========================================================================
+
+  public async fetchRecoveries(options?: { token?: string; limit?: number }): Promise<{ status: number; records: any[]; raw: any }> {
+    const token = options?.token || this.getAccessToken();
+    if (!token) throw new Error('WHOOP Access Token missing.');
+    const limit = Math.min(25, Math.max(1, options?.limit ?? 10));
+    const res = await fetch(`${WHOOP_API_BASE_URL}/recovery?limit=${limit}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    });
+    const raw = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Recovery API HTTP ${res.status}: ${raw?.message || raw?.error || res.statusText}`);
+    return { status: res.status, records: Array.isArray(raw?.records) ? raw.records : [], raw };
+  }
+
+  public async fetchCycles(options?: { token?: string; limit?: number }): Promise<{ status: number; records: any[]; raw: any }> {
+    const token = options?.token || this.getAccessToken();
+    if (!token) throw new Error('WHOOP Access Token missing.');
+    const limit = Math.min(25, Math.max(1, options?.limit ?? 10));
+    const res = await fetch(`${WHOOP_API_BASE_URL}/cycle?limit=${limit}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    });
+    const raw = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Cycle API HTTP ${res.status}: ${raw?.message || raw?.error || res.statusText}`);
+    return { status: res.status, records: Array.isArray(raw?.records) ? raw.records : [], raw };
+  }
+
+  public async fetchWorkouts(options?: { token?: string; limit?: number }): Promise<{ status: number; records: any[]; raw: any }> {
+    const token = options?.token || this.getAccessToken();
+    if (!token) throw new Error('WHOOP Access Token missing.');
+    const limit = Math.min(25, Math.max(1, options?.limit ?? 10));
+    const res = await fetch(`${WHOOP_API_BASE_URL}/activity/workout?limit=${limit}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    });
+    const raw = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Workout API HTTP ${res.status}: ${raw?.message || raw?.error || res.statusText}`);
+    return { status: res.status, records: Array.isArray(raw?.records) ? raw.records : [], raw };
+  }
+
+  public async syncFullOfficialAccount(tokenInput?: string): Promise<{
+    sleepStatus: number;
+    sleepRecords: WhoopSleepRecord[];
+    recoveryRecords: any[];
+    cycleRecords: any[];
+    workoutRecords: any[];
+    rawSummary: Record<string, any>;
+    errors: string[];
+  }> {
+    const token = tokenInput || this.getAccessToken();
+    if (!token) throw new Error('WHOOP Access Token missing.');
+
+    const errors: string[] = [];
+    let sleepStatus = 0;
+    let sleepRecords: WhoopSleepRecord[] = [];
+    let recoveryRecords: any[] = [];
+    let cycleRecords: any[] = [];
+    let workoutRecords: any[] = [];
+    const rawSummary: Record<string, any> = {};
+
+    const [sleepRes, recRes, cycRes, wkRes] = await Promise.allSettled([
+      fetch(`${WHOOP_API_BASE_URL}/activity/sleep?limit=10`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      }).then(async (r) => {
+        const json = await r.json().catch(() => ({}));
+        return { ok: r.ok, status: r.status, statusText: r.statusText, json };
+      }),
+      this.fetchRecoveries({ token, limit: 10 }),
+      this.fetchCycles({ token, limit: 10 }),
+      this.fetchWorkouts({ token, limit: 10 }),
+    ]);
+
+    if (sleepRes.status === 'fulfilled') {
+      sleepStatus = sleepRes.value.status;
+      rawSummary.sleep = sleepRes.value.json;
+      if (sleepRes.value.ok) {
+        sleepRecords = Array.isArray(sleepRes.value.json?.records) ? sleepRes.value.json.records : [];
+      } else {
+        errors.push(`Sleep HTTP ${sleepRes.value.status}: ${sleepRes.value.json?.message || sleepRes.value.statusText}`);
+      }
+    } else {
+      errors.push(`Sleep: ${sleepRes.reason?.message || String(sleepRes.reason)}`);
+    }
+
+    if (recRes.status === 'fulfilled') {
+      recoveryRecords = recRes.value.records;
+      rawSummary.recovery = recRes.value.raw;
+    } else {
+      errors.push(recRes.reason?.message || String(recRes.reason));
+    }
+
+    if (cycRes.status === 'fulfilled') {
+      cycleRecords = cycRes.value.records;
+      rawSummary.cycles = cycRes.value.raw;
+    } else {
+      errors.push(cycRes.reason?.message || String(cycRes.reason));
+    }
+
+    if (wkRes.status === 'fulfilled') {
+      workoutRecords = wkRes.value.records;
+      rawSummary.workouts = wkRes.value.raw;
+    } else {
+      errors.push(wkRes.reason?.message || String(wkRes.reason));
+    }
+
+    return { sleepStatus, sleepRecords, recoveryRecords, cycleRecords, workoutRecords, rawSummary, errors };
+  }
+
   public getRefreshToken(): string | null {
     if (this.refreshToken) return this.refreshToken;
     if (typeof localStorage !== 'undefined') {

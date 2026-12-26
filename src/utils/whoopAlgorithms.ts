@@ -107,15 +107,17 @@ export function generateHealthMonitorMetrics(
   const hrvStatusText = liveHrv === null ? 'Calibrating' : hrvOk ? 'Within Range' : 'Outside Range';
   const hrvDeltaStr = hrvDelta !== null ? `${hrvDelta >= 0 ? '+' : ''}${hrvDelta}` : undefined;
 
-  // 5. Skin Temperature Delta vs Rolling 14-day Baseline
+  // 5. Skin Temperature Delta vs Rolling 14-day Personal Baseline (zero fake fallback)
   const hasTemp = liveTemp !== null;
-  const effectiveTempDelta = liveTempDelta ?? (liveTemp !== null ? Number((liveTemp - 33.6).toFixed(1)) : null);
+  const effectiveTempDelta = liveTempDelta;
   const tempOk = hasTemp && (effectiveTempDelta === null || Math.abs(effectiveTempDelta) <= 1.2);
   const tempStatus = !hasTemp ? 'calibrating' : tempOk ? 'ok' : 'alert';
   const tempStatusText = !hasTemp
     ? 'Calibrating'
+    : effectiveTempDelta === null
+    ? 'Baseline Calibrating'
     : tempOk
-    ? (effectiveTempDelta === 0 ? 'Baseline (0.0°)' : `${effectiveTempDelta! > 0 ? '+' : ''}${effectiveTempDelta!.toFixed(1)}° vs Baseline`)
+    ? (effectiveTempDelta === 0 ? 'Baseline (0.0°)' : `${effectiveTempDelta > 0 ? '+' : ''}${effectiveTempDelta.toFixed(1)}° vs Baseline`)
     : 'Outside Range';
   const tempDeltaStr = effectiveTempDelta !== null ? `${effectiveTempDelta > 0 ? '+' : ''}${effectiveTempDelta.toFixed(1)}°` : undefined;
 

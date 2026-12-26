@@ -1,0 +1,3 @@
+/*
+  Permissions-Policy: bluetooth=*
+  X-Content-Type-Options: nosniff

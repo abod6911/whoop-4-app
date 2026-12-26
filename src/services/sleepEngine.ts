@@ -1115,21 +1115,21 @@ export class SleepEngine {
               sleepNeedHours: parsed.sleepNeedHours || needHours,
               sleepPerformance: perfVal,
               efficiencyPercent: effVal,
-              latencyMinutes: 12,
-              disturbancesCount: 4,
+              latencyMinutes: typeof parsed.latencyMinutes === 'number' ? parsed.latencyMinutes : null,
+              disturbancesCount: typeof parsed.disturbancesCount === 'number' ? parsed.disturbancesCount : null,
               sleepDebtHours: this.accumulatedDebtHours,
               scoreState: this.scoreState,
               statusMessage: this.statusMessage,
               needBreakdown,
               timeline: Array.isArray(parsed.sleepTimeline) ? parsed.sleepTimeline : [],
               stages: {
-                awakePercent: parsed.awakeHours ? Math.round((parsed.awakeHours / inBedVal) * 100) : 7,
-                remPercent: parsed.remHours ? Math.round((parsed.remHours / asleepVal) * 100) : 26,
-                lightPercent: parsed.lightHours ? Math.round((parsed.lightHours / asleepVal) * 100) : 45,
-                deepPercent: parsed.deepHours ? Math.round((parsed.deepHours / asleepVal) * 100) : 22,
+                awakePercent: parsed.awakeHours && inBedVal > 0 ? Math.round((parsed.awakeHours / inBedVal) * 100) : 0,
+                remPercent: parsed.remHours && asleepVal > 0 ? Math.round((parsed.remHours / asleepVal) * 100) : 0,
+                lightPercent: parsed.lightHours && asleepVal > 0 ? Math.round((parsed.lightHours / asleepVal) * 100) : 0,
+                deepPercent: parsed.deepHours && asleepVal > 0 ? Math.round((parsed.deepHours / asleepVal) * 100) : 0,
               },
-              bedtime: parsed.bedtime || '11:25 PM',
-              wakeTime: parsed.wakeTime || '07:15 AM',
+              bedtime: parsed.bedtime || null,
+              wakeTime: parsed.wakeTime || null,
               isPreviousSessionBaseline: isPrevBaseline,
               sessionDateLabel: sessionDateFound,
             };
@@ -1278,16 +1278,29 @@ export class SleepEngine {
         : defaultSettings.sleepNeedHours,
     };
 
-    // Generate clinical ultradian architecture matching the duration and stages
-    const generated = generateRealisticOvernightSession(userSettings.restingHrBaseline, {
-      bedHour,
-      bedMinute,
-      wakeHour,
-      wakeMinute,
-      rhrBaseline: userSettings.restingHrBaseline,
-    });
+    // Build a truthful proportional stage-summary timeline directly from official WHOOP API v1 durations
+    // (Zero fake HR/ECG readings: hr is strictly omitted/0)
+    const epochMs = 60 * 1000; // 1-minute stage buckets matching official API totals
+    const stageCounts: Array<{ stage: SleepStage; count: number }> = [
+      { stage: 'light', count: Math.max(0, Math.round(processed.light.totalHoursDecimal * 60)) },
+      { stage: 'deep', count: Math.max(0, Math.round(processed.slowWave.totalHoursDecimal * 60)) },
+      { stage: 'rem', count: Math.max(0, Math.round(processed.rem.totalHoursDecimal * 60)) },
+      { stage: 'awake', count: Math.max(0, Math.round(processed.awake.totalHoursDecimal * 60)) },
+    ];
+    const summaryTimeline: SleepStagePoint[] = [];
+    let cursorTs = onsetTs;
+    for (const seg of stageCounts) {
+      for (let i = 0; i < seg.count; i++) {
+        summaryTimeline.push({
+          timestamp: cursorTs,
+          stage: seg.stage,
+          hr: 0,
+        });
+        cursorTs += epochMs;
+      }
+    }
 
-    this.timeline = generated.timeline;
+    this.timeline = summaryTimeline;
     this.sleepOnsetTimestamp = onsetTs;
     this.wakeTimestamp = wakeTs;
     this.isSleeping = false;

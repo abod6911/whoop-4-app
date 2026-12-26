@@ -166,7 +166,7 @@ export interface LiveMetrics {
   totalCalories: number;
   steps: number;
   cadence: number; // steps per minute
-  stepSource: 'imu_hardware' | 'activity_inference';
+  stepSource: 'native_pedometer' | 'imu_hardware' | 'phone_motion' | 'activity_inference';
   currentZone: 0 | 1 | 2 | 3 | 4 | 5;
   zoneSeconds: Record<number, number>; // seconds spent in zone 0-5
   optimalStrainTarget: { min: number; max: number };

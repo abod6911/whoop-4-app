@@ -65,7 +65,9 @@ export const DailyOutlookModal: React.FC<DailyOutlookModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/5 pb-3">
           <div className="flex items-center gap-2">
-            <span className="text-lg">ðŸŒ…</span>
+            <div className="w-8 h-8 rounded-xl bg-[#FFDE00]/15 border border-[#FFDE00]/30 flex items-center justify-center text-[#FFDE00]">
+              <Sun className="w-4 h-4" />
+            </div>
             <div>
               <h3 className="text-xs font-black uppercase tracking-wider text-white font-condensed">
                 {isRtl ? 'الرؤية اليومية الحيوية' : 'Daily Biometric Outlook'}

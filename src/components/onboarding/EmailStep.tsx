@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, HelpCircle, X } from 'lucide-react';
 import { AnimatedEnvelopeIcon, WhoopCircularButton, HeroVideoBackground } from './OnboardingMedia';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 export interface EmailStepProps {
   initialEmail?: string;
@@ -18,6 +19,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
   onHelp,
   isLoading = false,
 }) => {
+  const { isRtl, dir } = useLanguage();
   const [email, setEmail] = useState(initialEmail);
   const [showHelpModal, setShowHelpModal] = useState(false);
 
@@ -40,7 +42,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[100dvh] max-w-md mx-auto bg-[#0B0D10] text-white flex flex-col justify-between p-6 select-none overflow-hidden">
+    <div dir={dir} className="relative w-full h-[100dvh] max-w-md mx-auto bg-[#0B0D10] text-white flex flex-col justify-between p-6 select-none overflow-hidden">
       {/* Ambient Hero Video Backdrop */}
       <HeroVideoBackground overlayOpacity={0.78} />
 
@@ -52,11 +54,11 @@ export const EmailStep: React.FC<EmailStepProps> = ({
           aria-label="Go back"
           className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 transition-colors active:scale-95 cursor-pointer"
         >
-          <ChevronLeft className="w-6 h-6 stroke-[2.5]" />
+          <ChevronLeft className={`w-6 h-6 stroke-[2.5] ${isRtl ? 'rotate-180' : ''}`} />
         </button>
 
-        <span className="text-[10px] font-mono tracking-[0.25em] text-zinc-500 font-semibold uppercase">
-          STEP 1 OF 3
+        <span className="text-[10px] font-mono tracking-[0.2em] text-zinc-400 font-semibold uppercase">
+          {isRtl ? 'الخطوة 1 من 3' : 'STEP 1 OF 3'}
         </span>
 
         <button
@@ -84,32 +86,35 @@ export const EmailStep: React.FC<EmailStepProps> = ({
 
           {/* Headline */}
           <h1 className="mt-4 text-3xl font-extrabold text-white tracking-tight">
-            Enter Your Email
+            {isRtl ? 'أدخل بريدك الإلكتروني' : 'Enter Your Email'}
           </h1>
 
           {/* Subtitle */}
           <p className="mt-2 text-sm text-zinc-400 leading-relaxed font-normal">
-            Get started by entering your email. If you already have an account, use the same email to login.
+            {isRtl
+              ? 'ابدأ بإدخال بريدك الإلكتروني. إذا كان لديك حساب بالفعل، استخدم نفس البريد لتسجيل الدخول.'
+              : 'Get started by entering your email. If you already have an account, use the same email to login.'}
           </p>
 
           {/* 3. Input Field */}
           <div className="mt-8 w-full">
             <label
               htmlFor="email-input"
-              className="block text-[11px] font-mono font-bold tracking-[0.2em] text-zinc-400 uppercase mb-2.5"
+              className="block text-[11px] font-mono font-bold tracking-[0.15em] text-zinc-400 uppercase mb-2.5 text-start"
             >
-              EMAIL ADDRESS
+              {isRtl ? 'البريد الإلكتروني' : 'EMAIL ADDRESS'}
             </label>
             <div className="relative">
               <input
                 id="email-input"
                 type="email"
+                dir="ltr"
                 autoComplete="email"
                 autoFocus
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@example.com"
-                className="w-full h-14 bg-[#14181F] border border-white/10 rounded-2xl px-4 text-white text-base placeholder:text-zinc-600 focus:outline-none focus:border-[#00F0FF] focus:ring-1 focus:ring-[#00F0FF]/50 transition-all shadow-inner font-sans"
+                className="w-full h-14 bg-[#14181F] border border-white/10 rounded-2xl px-4 text-white text-base text-start placeholder:text-zinc-600 focus:outline-none focus:border-[#00F0FF] focus:ring-1 focus:ring-[#00F0FF]/50 transition-all shadow-inner font-sans"
               />
             </div>
           </div>
@@ -121,7 +126,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
         <WhoopCircularButton
           active={isValidEmail}
           loading={isLoading}
-          label="NEXT"
+          label={isRtl ? 'التالي' : 'NEXT'}
           onClick={() => handleSubmit()}
         />
       </div>

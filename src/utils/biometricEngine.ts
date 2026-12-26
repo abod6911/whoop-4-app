@@ -16,6 +16,7 @@ import { pedometerEngine } from '../services/pedometerEngine';
 import { sleepEngine } from '../services/sleepEngine';
 import { activityDetectionEngine } from '../services/activityDetectionEngine';
 import { whoopDb } from '../services/whoopDatabase';
+import { streakEngine } from '../services/streakEngine';
 import { caloriesEngine } from './caloriesEngine';
 import { localDateKey } from './dateKey';
 import {
@@ -193,20 +194,20 @@ export class BiometricEngine {
       }
     } catch {}
 
-    // Load rolling skin temp baseline
+    // Load rolling personal skin temp baseline (per profile, zero fake fallback)
     try {
-      const tempMeansRaw = localStorage.getItem('whoop_skin_temp_means');
+      const tempMeansRaw = localStorage.getItem(this.getSkinTempMeansKey());
       if (tempMeansRaw) {
         const storedMeans: Record<string, number> = JSON.parse(tempMeansRaw);
         const pastEntries = Object.entries(storedMeans)
           .filter(([date]) => date !== todayStr)
           .sort((a, b) => b[0].localeCompare(a[0]))
           .slice(0, 14);
-        if (storedMeans[todayStr] && pastEntries.length >= 1) {
+        if (storedMeans[todayStr] !== undefined && pastEntries.length >= 1) {
           const baseline = pastEntries.reduce((sum, [, val]) => sum + val, 0) / pastEntries.length;
           this.skinTempDelta = Number((storedMeans[todayStr] - baseline).toFixed(1));
-        } else if (storedMeans[todayStr]) {
-          this.skinTempDelta = Number((storedMeans[todayStr] - 33.6).toFixed(1));
+        } else {
+          this.skinTempDelta = null;
         }
       }
     } catch {}
@@ -262,16 +263,16 @@ export class BiometricEngine {
   private persistTodayRealState(): void {
     const todayStr = localDateKey();
     const currentHrv = this.hrCount > 0 ? this.calculateRMSSD() : null;
-    const rhr = this.hrCount > 0 ? this.getRestingHeartRate() : null;
+    const rhr = this.getMeasuredRestingHeartRate();
     const sleepMetrics = sleepEngine.getSleepMetrics(this.userSettings, this.dailyStrain);
     const recovery = this.calculateRecovery(currentHrv, rhr, this.hrCount > 0 ? this.calculateRespiratoryRate() : null, sleepMetrics.sleepPerformance);
     const lock = this.getDailyRecoveryLock();
     const effectiveHrv = lock?.lockedHrv ?? currentHrv;
     const effectiveRhr = lock?.lockedRhr ?? rhr;
     const effectiveResp = lock?.lockedRespiratoryRate ?? (this.hrCount > 0 ? this.calculateRespiratoryRate() : null);
-    const effectiveSkinTempCelsius = lock?.lockedSkinTempCelsius ?? (this.hrCount > 0 ? this.skinTempCelsius : null);
-    const effectiveSkinTempDelta = lock?.lockedSkinTempDelta ?? (this.hrCount > 0 ? this.skinTempDelta : null);
-    const effectiveSpO2 = lock?.lockedSpO2 ?? (this.hrCount > 0 ? (this.spO2 ?? this.getSpO2NightlyAvg()) : null);
+    const effectiveSkinTempCelsius = lock?.lockedSkinTempCelsius ?? this.skinTempCelsius;
+    const effectiveSkinTempDelta = lock?.lockedSkinTempDelta ?? this.skinTempDelta;
+    const effectiveSpO2 = lock?.lockedSpO2 ?? (this.spO2 ?? this.getSpO2NightlyAvg());
     const pedo = pedometerEngine.getState();
     const bmrToday = this.getBmrCaloriesElapsedToday();
     const totalCal = Math.round(bmrToday + this.activeCalories);
@@ -294,6 +295,24 @@ export class BiometricEngine {
 
     // Persist to caloriesEngine
     caloriesEngine.persistState(todayStr);
+
+    const hasRealTelemetry =
+      this.dailyStrain > 0 ||
+      this.activeCalories > 0 ||
+      pedo.steps > 0 ||
+      effectiveRhr !== null ||
+      effectiveHrv !== null ||
+      effectiveSkinTempCelsius !== null ||
+      effectiveSpO2 !== null ||
+      recovery.score !== null ||
+      (sleepMetrics.hoursAsleep !== null && sleepMetrics.hoursAsleep > 0) ||
+      workouts.length > 0;
+
+    if (!hasRealTelemetry) {
+      return;
+    }
+
+    streakEngine.recordDayActivity(todayStr);
 
     const snapshot = {
       dayStrain: this.dailyStrain,
@@ -499,26 +518,23 @@ export class BiometricEngine {
     }
   }
 
-  // --- Real HRV Calculations (RMSSD & SDNN: Immediate Fast Calibration) ---
+  // --- Real HRV Calculations (Strict Zero-Mock: null until >= 3 real hardware RR intervals) ---
   public calculateRMSSD(): number | null {
     const n = this.rrBuffer.length;
-    if (n >= 3) {
-      let sumDiffSq = 0;
-      for (let i = 0; i < n - 1; i++) {
-        const diff = this.rrBuffer[i + 1] - this.rrBuffer[i];
-        sumDiffSq += diff * diff;
-      }
-      const rmssd = Math.sqrt(sumDiffSq / (n - 1));
-      return Math.round(rmssd);
+    if (n < 3) return null;
+    let sumDiffSq = 0;
+    for (let i = 0; i < n - 1; i++) {
+      const diff = this.rrBuffer[i + 1] - this.rrBuffer[i];
+      sumDiffSq += diff * diff;
     }
-    // Healthy baseline fallback so HRV & Recovery never freeze at '--'
-    return this.userSettings.hrvBaseline || 65;
+    const rmssd = Math.sqrt(sumDiffSq / (n - 1));
+    return Math.round(rmssd);
   }
 
   // Quick 3-beat RMSSD calculation for rapid early stress detection
   public calculateFastRMSSD(): number | null {
     const n = this.rrBuffer.length;
-    if (n < 3) return this.userSettings.hrvBaseline || 65;
+    if (n < 3) return null;
     let sumDiffSq = 0;
     for (let i = 0; i < n - 1; i++) {
       const diff = this.rrBuffer[i + 1] - this.rrBuffer[i];
@@ -529,7 +545,7 @@ export class BiometricEngine {
 
   public calculateSDNN(): number | null {
     const n = this.rrBuffer.length;
-    if (n < 3) return 48;
+    if (n < 3) return null;
 
     const mean = this.rrBuffer.reduce((a, b) => a + b, 0) / n;
     const variance = this.rrBuffer.reduce((acc, val) => acc + Math.pow(val - mean, 2), 0) / (n - 1);
@@ -687,17 +703,15 @@ export class BiometricEngine {
         cycleCount++;
       }
     }
-    if (cycleCount > 0 && timeSpanSec > 5.0) {
+    if (cycleCount > 0 && timeSpanSec > 10.0) {
       const rpmEst = (cycleCount / (timeSpanSec / 60.0));
-      if (rpmEst >= 10.0 && rpmEst <= 24.0) {
+      if (rpmEst >= 8.0 && rpmEst <= 30.0) {
         return Number(rpmEst.toFixed(1));
       }
     }
 
-    // Resting physiological reference coupled to current heart rate
-    const curBpm = this.lastBpm ?? 0;
-    const baseRpm = curBpm > 0 ? Math.min(20, Math.max(12, 12 + (curBpm - 60) * 0.08)) : 14.5;
-    return Number(baseRpm.toFixed(1));
+    // Strict Zero-Mock Rule: return null when insufficient genuine RSA data exists
+    return null;
   }
 
   // --- Real Autonomic Stress Score (0.0 to 3.0 Scale) ---
@@ -751,9 +765,57 @@ export class BiometricEngine {
     return caloriesEngine.getTotalCalories(this.userSettings);
   }
 
+  // --- Per-Profile Skin Temperature Means Storage Key ---
+  private getSkinTempMeansKey(): string {
+    const uid = storageService.getUserId();
+    return uid ? `user_${uid}_skin_temp_means` : 'whoop_skin_temp_means';
+  }
+
+  public getSkinTempBaseline(): number | null {
+    const todayStr = localDateKey();
+    try {
+      const raw = localStorage.getItem(this.getSkinTempMeansKey());
+      if (!raw) return null;
+      const storedMeans: Record<string, number> = JSON.parse(raw);
+      const pastEntries = Object.entries(storedMeans)
+        .filter(([date, val]) => date !== todayStr && typeof val === 'number' && val >= 28.0 && val <= 42.0)
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .slice(0, 14);
+      if (pastEntries.length === 0) return null;
+      const sum = pastEntries.reduce((acc, [, val]) => acc + val, 0);
+      return Number((sum / pastEntries.length).toFixed(2));
+    } catch {
+      return null;
+    }
+  }
+
+  public ingestHistoricalSkinTemp(dateKey: string, celsius: number): void {
+    if (celsius < 28.0 || celsius > 42.0) return;
+    const rounded = Number(celsius.toFixed(2));
+    const todayStr = localDateKey();
+    try {
+      let storedMeans: Record<string, number> = {};
+      const raw = localStorage.getItem(this.getSkinTempMeansKey());
+      if (raw) storedMeans = JSON.parse(raw);
+      storedMeans[dateKey] = rounded;
+      localStorage.setItem(this.getSkinTempMeansKey(), JSON.stringify(storedMeans));
+
+      if (dateKey === todayStr) {
+        this.skinTempCelsius = Number(celsius.toFixed(1));
+      }
+
+      const baseline = this.getSkinTempBaseline();
+      if (this.skinTempCelsius !== null && baseline !== null) {
+        this.skinTempDelta = Number((this.skinTempCelsius - baseline).toFixed(1));
+      } else if (dateKey === todayStr || baseline === null) {
+        this.skinTempDelta = null;
+      }
+    } catch {}
+  }
+
   // --- Health Monitor Ingestion (Skin Temp & SpO2) ---
   public ingestSkinTemp(celsius: number): void {
-    if (celsius < 25.0 || celsius > 43.0) return; // Discard invalid thermistor readings
+    if (celsius < 28.0 || celsius > 42.0) return; // Discard invalid thermistor readings
     this.skinTempCelsius = Number(celsius.toFixed(1));
     this.skinTempReadings.push(this.skinTempCelsius);
     if (this.skinTempReadings.length > 500) this.skinTempReadings.shift();
@@ -763,30 +825,24 @@ export class BiometricEngine {
 
     try {
       let storedMeans: Record<string, number> = {};
-      const raw = localStorage.getItem('whoop_skin_temp_means');
+      const raw = localStorage.getItem(this.getSkinTempMeansKey());
       if (raw) storedMeans = JSON.parse(raw);
       storedMeans[todayStr] = todayMean;
-      localStorage.setItem('whoop_skin_temp_means', JSON.stringify(storedMeans));
+      localStorage.setItem(this.getSkinTempMeansKey(), JSON.stringify(storedMeans));
 
-      // Compute rolling 14-day personal baseline from previous recorded days
-      const pastEntries = Object.entries(storedMeans)
-        .filter(([date]) => date !== todayStr)
-        .sort((a, b) => b[0].localeCompare(a[0]))
-        .slice(0, 14);
-
-      if (pastEntries.length >= 1) {
-        const baseline = pastEntries.reduce((sum, [, val]) => sum + val, 0) / pastEntries.length;
+      // Compute rolling 14-day personal baseline strictly from previous recorded days (zero fake fallback)
+      const baseline = this.getSkinTempBaseline();
+      if (baseline !== null) {
         this.skinTempDelta = Number((todayMean - baseline).toFixed(1));
       } else {
-        // Day-1 provisional baseline: average of first 10 readings or 33.6°C reference
-        const provisionalBaseline = this.skinTempReadings.length >= 10
-          ? this.skinTempReadings.slice(0, 10).reduce((a, b) => a + b, 0) / 10
-          : 33.6;
-        this.skinTempDelta = Number((this.skinTempCelsius - provisionalBaseline).toFixed(1));
+        this.skinTempDelta = null;
       }
     } catch {
-      this.skinTempDelta = Number((this.skinTempCelsius - 33.6).toFixed(1));
+      this.skinTempDelta = null;
     }
+
+    this.persistTodayRealState();
+    this.notifySubscribers();
   }
 
   public ingestSpO2(percent: number): void {
@@ -797,6 +853,8 @@ export class BiometricEngine {
       if (percent < 95) {
         this.spO2DipsCount++;
       }
+      this.persistTodayRealState();
+      this.notifySubscribers();
     }
   }
 
@@ -823,20 +881,26 @@ export class BiometricEngine {
     return strainToTrimp(strain);
   }
 
-  // --- True Resting Heart Rate (lowest rolling 5-min avg) ---
-  // --- True Resting Heart Rate (lowest rolling window with intelligent baseline fallback) ---
-  public getRestingHeartRate(): number {
-    if (this.realRhrObserved !== null) {
+  // --- Measured Resting Heart Rate (Strict Zero-Mock: null when unmeasured) ---
+  public getMeasuredRestingHeartRate(): number | null {
+    if (this.dailyRecoveryLock?.lockedRhr && this.dailyRecoveryLock.lockedRhr > 0) {
+      return this.dailyRecoveryLock.lockedRhr;
+    }
+    if (this.realRhrObserved !== null && this.realRhrObserved > 0) {
       return this.realRhrObserved;
     }
-    // Fast initial window: if we have 5+ samples, pick lowest steady HR sample
-    if (this.rolling5MinSamples.length >= 5) {
+    if (this.rolling5MinSamples.length >= 10) {
       const minSample = Math.min(...this.rolling5MinSamples.map((s) => s.bpm));
-      if (minSample >= 35 && minSample <= this.userSettings.restingHrBaseline + 25) {
+      if (minSample >= 35 && minSample <= 110) {
         return minSample;
       }
     }
-    return this.userSettings.restingHrBaseline || 58;
+    return null;
+  }
+
+  // --- Internal RHR for HR-zone / Banister TRIMP math (never leaked to display) ---
+  public getRestingHeartRate(): number {
+    return this.getMeasuredRestingHeartRate() ?? this.userSettings.restingHrBaseline ?? 58;
   }
 
   // --- Real Recovery % (1 - 100% via standard normal CDF) ---
@@ -1022,43 +1086,57 @@ export class BiometricEngine {
   }
 
   // --- Handle Real / Synced Sleep Session Completed -> Lock Morning Recovery ---
-  public onSleepSessionCompleted(sleepMetrics?: SleepMetrics): { score: number; category: 'green' | 'yellow' | 'red' } {
+  public onSleepSessionCompleted(sleepMetrics?: SleepMetrics): { score: number; category: 'green' | 'yellow' | 'red' } | null {
     const todayStr = localDateKey();
     const metrics = sleepMetrics || sleepEngine.getSleepMetrics(this.userSettings, this.dailyStrain);
-    const perf = metrics.sleepPerformance ?? 85;
 
-    // Derive resting heart rate from deep sleep (clinical WHOOP gold standard)
-    let sleepRhr = this.userSettings.restingHrBaseline || 56;
+    // Derive resting heart rate ONLY from genuine recorded sleep epochs or measured RHR
+    let sleepRhr: number | null = null;
     if (metrics.timeline && metrics.timeline.length > 0) {
-      const deepEpochs = metrics.timeline.filter((p: SleepStagePoint) => p.stage === 'deep');
+      const deepEpochs = metrics.timeline.filter((p: SleepStagePoint) => p.stage === 'deep' && typeof p.hr === 'number' && p.hr > 0);
       if (deepEpochs.length > 0) {
-        sleepRhr = Math.round(deepEpochs.reduce((sum: number, p: SleepStagePoint) => sum + (p.hr || sleepRhr), 0) / deepEpochs.length);
+        sleepRhr = Math.round(deepEpochs.reduce((sum: number, p: SleepStagePoint) => sum + (p.hr as number), 0) / deepEpochs.length);
       } else {
-        const sleepEpochs = metrics.timeline.filter((p: SleepStagePoint) => p.stage === 'light' || p.stage === 'rem');
+        const sleepEpochs = metrics.timeline.filter((p: SleepStagePoint) => (p.stage === 'light' || p.stage === 'rem') && typeof p.hr === 'number' && p.hr > 0);
         if (sleepEpochs.length > 0) {
-          sleepRhr = Math.round(sleepEpochs.reduce((sum: number, p: SleepStagePoint) => sum + (p.hr || sleepRhr), 0) / sleepEpochs.length);
+          sleepRhr = Math.round(sleepEpochs.reduce((sum: number, p: SleepStagePoint) => sum + (p.hr as number), 0) / sleepEpochs.length);
         }
       }
     }
 
-    const currentHrv = this.calculateRMSSD() || this.userSettings.hrvBaseline || 65;
-    const effectiveRhr = Math.min(sleepRhr, this.getRestingHeartRate());
+    const currentHrv = this.calculateRMSSD();
+    const measuredRhr = this.getMeasuredRestingHeartRate();
+    const effectiveRhr = sleepRhr !== null && measuredRhr !== null
+      ? Math.min(sleepRhr, measuredRhr)
+      : (sleepRhr ?? measuredRhr);
+
+    // Strict Zero-Mock Rule: do not lock Recovery without genuine measured HRV and RHR
+    if (currentHrv === null || currentHrv <= 0 || effectiveRhr === null || effectiveRhr <= 0) {
+      return null;
+    }
+
     this.realRhrObserved = effectiveRhr;
-    const effectiveResp = this.calculateRespiratoryRate() || 14.5;
+    const effectiveResp = this.calculateRespiratoryRate();
+    const perf = metrics.sleepPerformance;
 
     // Reset old temporary locks to calculate fresh recovery score from real sleep
     this.dailyRecoveryLock = null;
 
-    // Standardized z-scores per WHOOP 4.0 recovery formula
     const avgHrvBase = this.userSettings.hrvBaseline || 65;
     const avgRhrBase = this.userSettings.restingHrBaseline || 58;
 
     const zHrv = (currentHrv - avgHrvBase) / Math.max(15, avgHrvBase * 0.25);
     const zRhr = (avgRhrBase - effectiveRhr) / 6.0;
-    const zResp = (15.0 - effectiveResp) / 1.8;
-    const zSleep = (perf - 85.0) / 12.0;
+    const zResp = effectiveResp !== null ? (15.0 - effectiveResp) / 1.8 : 0;
+    const zSleep = perf !== null ? (perf - 85.0) / 12.0 : 0;
 
-    const compositeZ = (0.50 * zHrv) + (0.25 * zRhr) + (0.10 * zResp) + (0.15 * zSleep);
+    const wHrv = 0.50;
+    const wRhr = 0.25;
+    const wResp = effectiveResp !== null ? 0.10 : 0;
+    const wSleep = perf !== null ? 0.15 : 0;
+    const totalW = wHrv + wRhr + wResp + wSleep;
+
+    const compositeZ = ((wHrv * zHrv) + (wRhr * zRhr) + (wResp * zResp) + (wSleep * zSleep)) / totalW;
     const cdf = 0.5 * (1 + this.approxErf(compositeZ / Math.SQRT2));
     let score = Math.round(cdf * 100);
     score = Math.min(99, Math.max(1, score));
@@ -1105,9 +1183,9 @@ export class BiometricEngine {
     return sign * y;
   }
 
-  // --- VO2 Max (Uth-Sørensen-Overgaard-Pedersen Formula) ---
+  // --- VO2 Max (Uth-Sørensen-Overgaard-Pedersen Formula: strictly requires measured RHR) ---
   public calculateVo2Max(): number | null {
-    const rhr = this.getRestingHeartRate() || this.userSettings.restingHrBaseline;
+    const rhr = this.getMeasuredRestingHeartRate();
     const maxHr = this.userSettings.maxHr || (220 - this.userSettings.age);
     if (!rhr || rhr <= 0) return null;
     const baseVo2 = 15.3 * (maxHr / rhr);
@@ -1126,7 +1204,7 @@ export class BiometricEngine {
   // --- Real Biological Healthspan (WHOOP Age & Pace of Aging) ---
   public calculateHealthspan(): { whoopAge: number | null; paceOfAging: number | null } {
     const hrv = this.calculateRMSSD();
-    const rhr = this.getRestingHeartRate();
+    const rhr = this.getMeasuredRestingHeartRate();
 
     if (hrv === null || rhr === null) {
       return { whoopAge: null, paceOfAging: null };
@@ -1153,26 +1231,9 @@ export class BiometricEngine {
     const dtSec = Math.min(10, Math.max(0, (timestamp - this.lastTimestamp) / 1000));
     this.lastTimestamp = timestamp;
 
-    // 1. Process RR intervals when band is on-wrist
-    if (isBandOnWrist) {
-      if (rrIntervals && rrIntervals.length > 0 && !measurement.isDerivedRR) {
-        // Direct Bit-4 hardware RR intervals
-        this.ingestRRIntervals(rrIntervals, timestamp);
-      } else if (bpm > 30) {
-        // Continuous beat-to-beat interval (IBI) coupled with real autonomic variability & respiratory sinus arrhythmia (RSA)
-        const meanIbi = 60000.0 / bpm;
-        const deltaBpm = this.lastBpm && this.lastBpm > 0 ? bpm - this.lastBpm : 0;
-        const slope = -60000.0 / (bpm * bpm);
-        const deltaJitter = Math.min(25, Math.max(-25, deltaBpm * slope));
-        // Natural 0.25 Hz RSA oscillation (approx 15 breaths/min, 4s cycle)
-        const rsaAmplitude = Math.min(42, (this.userSettings.hrvBaseline || 65) * 0.35);
-        const rsaJitter = Math.sin((timestamp / 1000) * 2 * Math.PI * 0.25) * rsaAmplitude;
-        const microNoise = (Math.sin(timestamp * 0.017) * 5) + ((Math.random() - 0.5) * 6);
-        const ibiMs = Math.round(meanIbi + deltaJitter + rsaJitter + microNoise);
-        if (ibiMs >= 300 && ibiMs <= 2000) {
-          this.ingestRRIntervals([ibiMs], timestamp);
-        }
-      }
+    // 1. Process ONLY genuine hardware RR intervals (Strict Zero-Mock: no synthetic sine/random RR)
+    if (isBandOnWrist && rrIntervals && rrIntervals.length > 0 && !measurement.isDerivedRR) {
+      this.ingestRRIntervals(rrIntervals, timestamp);
     }
 
     // 2. Process Heart Rate & Accumulators only when actively on-wrist
@@ -1226,10 +1287,11 @@ export class BiometricEngine {
 
     // 3. Sleep Engine Ingestion & Metrics
     const currentHrv = this.calculateRMSSD();
-    const rhr = this.getRestingHeartRate();
+    const measuredRhr = this.getMeasuredRestingHeartRate();
+    const rhr = measuredRhr ?? this.userSettings.restingHrBaseline;
     const pedoCurrent = pedometerEngine.getState();
     const motionIntensity = isBandOnWrist ? Math.min(1.0, pedoCurrent.cadence / 160.0) : 0;
-    sleepEngine.ingestSample(isBandOnWrist ? bpm : 0, currentHrv, onWrist, rhr || this.userSettings.restingHrBaseline, timestamp, motionIntensity);
+    sleepEngine.ingestSample(isBandOnWrist ? bpm : 0, currentHrv, onWrist, rhr, timestamp, motionIntensity);
     const sleepMetrics = sleepEngine.getSleepMetrics(this.userSettings, this.dailyStrain);
 
     // 4. Automatic Activity Detection Engine Ingestion
@@ -1253,18 +1315,19 @@ export class BiometricEngine {
       this.resetDayCounters();
     }
 
-    // Automatic Morning Recovery Locking upon sleep session completion
+    // Automatic Morning Recovery Locking upon sleep session completion (only with genuine HRV & RHR)
     const isSleepingNow = sleepEngine.getIsSleeping();
-    if (this.lastSleepState && !isSleepingNow) {
-      const rec = this.calculateRecovery(currentHrv, rhr, this.calculateRespiratoryRate(), sleepMetrics.sleepPerformance);
+    if (this.lastSleepState && !isSleepingNow && currentHrv !== null && measuredRhr !== null) {
+      const respNow = this.calculateRespiratoryRate();
+      const rec = this.calculateRecovery(currentHrv, measuredRhr, respNow, sleepMetrics.sleepPerformance);
       if (rec.score !== null) {
         this.lockDailyRecovery({
           date: todayStr,
           recoveryScore: rec.score,
           recoveryCategory: rec.category as 'green' | 'yellow' | 'red',
-          lockedHrv: currentHrv || this.userSettings.hrvBaseline,
-          lockedRhr: rhr || this.userSettings.restingHrBaseline,
-          lockedRespiratoryRate: this.calculateRespiratoryRate(),
+          lockedHrv: currentHrv,
+          lockedRhr: measuredRhr,
+          lockedRespiratoryRate: respNow,
           lockedSkinTempCelsius: this.skinTempCelsius,
           lockedSkinTempDelta: this.skinTempDelta,
           lockedSpO2: this.spO2 ?? this.getSpO2NightlyAvg(),
@@ -1275,18 +1338,17 @@ export class BiometricEngine {
     }
     this.lastSleepState = isSleepingNow;
 
-    // Fast Initial Calibration Lock: Once >= 8 clean hardware beats are acquired on-wrist and HRV is valid
-    if (!this.dailyRecoveryLock && isBandOnWrist && this.rrBuffer.length >= 8 && currentHrv !== null) {
-      const initialRhr = rhr || this.userSettings.restingHrBaseline;
+    // Fast Initial Calibration Lock: ONLY once >= 8 real hardware RR intervals AND measured RHR exist
+    if (!this.dailyRecoveryLock && isBandOnWrist && this.rrBuffer.length >= 8 && currentHrv !== null && measuredRhr !== null) {
       const initialResp = this.calculateRespiratoryRate();
-      const rec = this.calculateRecovery(currentHrv, initialRhr, initialResp, sleepMetrics.sleepPerformance);
+      const rec = this.calculateRecovery(currentHrv, measuredRhr, initialResp, sleepMetrics.sleepPerformance);
       if (rec.score !== null) {
         this.lockDailyRecovery({
           date: todayStr,
           recoveryScore: rec.score,
           recoveryCategory: rec.category as 'green' | 'yellow' | 'red',
           lockedHrv: currentHrv,
-          lockedRhr: initialRhr,
+          lockedRhr: measuredRhr,
           lockedRespiratoryRate: initialResp,
           lockedSkinTempCelsius: this.skinTempCelsius,
           lockedSkinTempDelta: this.skinTempDelta,
@@ -1305,7 +1367,7 @@ export class BiometricEngine {
     const lock = this.getDailyRecoveryLock();
     const recovery = lock
       ? { score: lock.recoveryScore, category: lock.recoveryCategory }
-      : this.calculateRecovery(currentHrv, rhr, respiratoryRate, sleepMetrics.sleepPerformance);
+      : this.calculateRecovery(currentHrv, measuredRhr, respiratoryRate, sleepMetrics.sleepPerformance);
     const pedo = pedometerEngine.getState();
     const bmrToday = this.getBmrCaloriesElapsedToday();
     const totalCalories = Math.round(bmrToday + this.activeCalories);
@@ -1379,7 +1441,7 @@ export class BiometricEngine {
       minHr: this.minHrObserved,
       maxHr: this.maxHrObserved,
       avgHr: this.hrCount > 0 ? Math.round(this.hrSum / this.hrCount) : null,
-      restingHr: lock ? lock.lockedRhr : rhr,
+      restingHr: lock ? lock.lockedRhr : measuredRhr,
       dailyStrain: this.dailyStrain,
       recoveryScore: recovery.score,
       recoveryCategory: recovery.category,
@@ -1425,9 +1487,9 @@ export class BiometricEngine {
     const sleepMetrics = sleepEngine.getSleepMetrics(this.userSettings, saved?.dayStrain || 0);
 
     const effectiveResp = lock?.lockedRespiratoryRate ?? saved?.respiratoryRate ?? null;
-    const effectiveSkinTempCelsius = lock?.lockedSkinTempCelsius ?? saved?.skinTempCelsius ?? null;
-    const effectiveSkinTempDelta = lock?.lockedSkinTempDelta ?? saved?.skinTempDelta ?? null;
-    const effectiveSpO2 = lock?.lockedSpO2 ?? saved?.spO2 ?? null;
+    const effectiveSkinTempCelsius = lock?.lockedSkinTempCelsius ?? this.skinTempCelsius ?? saved?.skinTempCelsius ?? null;
+    const effectiveSkinTempDelta = lock?.lockedSkinTempDelta ?? this.skinTempDelta ?? saved?.skinTempDelta ?? null;
+    const effectiveSpO2 = lock?.lockedSpO2 ?? this.spO2 ?? saved?.spO2 ?? null;
     const initialRecScore = lock?.recoveryScore ?? saved?.recoveryScore ?? null;
     const initialOptimal = calculateOptimalStrainTarget(initialRecScore);
 

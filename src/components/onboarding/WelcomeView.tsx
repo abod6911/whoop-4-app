@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { WhoopEmblemIcon } from '../WhoopLogo';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 export interface WelcomeViewProps {
   onHaveDevice: () => void;
@@ -13,6 +14,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
   onNoDevice,
   onSignIn,
 }) => {
+  const { language, setLanguage, isRtl, dir } = useLanguage();
   const [videoError, setVideoError] = useState(false);
   const [canInteract, setCanInteract] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -28,12 +30,12 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
 
     const timer = setTimeout(() => {
       setCanInteract(true);
-    }, 3000);
+    }, 500);
     return () => clearTimeout(timer);
   }, []);
 
   return (
-    <div className="relative w-full h-[100dvh] max-w-md mx-auto bg-[#0B0D10] text-white flex flex-col justify-between overflow-hidden select-none">
+    <div dir={dir} className="relative w-full h-[100dvh] max-w-md mx-auto bg-[#0B0D10] text-white flex flex-col justify-between overflow-hidden select-none">
       {/* 1. Ambient Hero Video Backdrop */}
       <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
         {/* Subtle glowing fallback mesh gradient */}
@@ -61,23 +63,29 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
           </video>
         )}
 
-        {/* Smooth dark gradient overlays matching official WHOOP design */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0B0D10] via-black/40 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-[#0B0D10]/80" />
+        {/* Strong dark scrim overlay so background video graphics never collide with logo */}
+        <div className="absolute inset-0 bg-[#0B0D10]/85 backdrop-blur-[3px]" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0B0D10] via-[#0B0D10]/40 to-[#0B0D10]/80" />
       </div>
 
-      {/* Top Bar / Ambient Header */}
+      {/* Top Bar / Ambient Header with Language Toggle */}
       <motion.div
         initial={{ opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8, delay: 1.0, ease: [0.16, 1, 0.3, 1] }}
-        className="relative z-10 pt-10 px-6 flex items-center justify-between"
+        transition={{ duration: 0.4 }}
+        className="relative z-10 pt-[max(1.5rem,env(safe-area-inset-top))] px-6 flex items-center justify-between"
       >
-        <div className="w-8" />
+        <div className="w-16" />
         <span className="text-[10px] font-mono tracking-[0.25em] text-zinc-400 font-semibold uppercase">
-          WHOOP LIFE
+          WHOOP 4.0
         </span>
-        <div className="w-8" />
+        <button
+          type="button"
+          onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}
+          className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-white transition-colors cursor-pointer"
+        >
+          {language === 'ar' ? 'EN' : 'العربية'}
+        </button>
       </motion.div>
 
       {/* 2. WHOOP Branding & Centered Illuminated Logo (Fades in gently at 1s) */}
@@ -116,36 +124,36 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
         </motion.div>
       </div>
 
-      {/* 3. Action Pills & Required Subtitle (3-Second Cinematic Intro Delay) */}
+      {/* 3. Action Pills & Required Subtitle (Fast 0.5s reveal) */}
       <motion.div
-        initial={{ opacity: 0, y: 24 }}
+        initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8, delay: 3.0, ease: [0.16, 1, 0.3, 1] }}
-        className={`relative z-10 pb-8 px-6 flex flex-col gap-3 ${
+        transition={{ duration: 0.45, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
+        className={`relative z-10 pb-[max(2rem,env(safe-area-inset-bottom))] px-6 flex flex-col gap-3 ${
           canInteract ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
-        {/* Subtitle: A WHOOP Device is Required */}
-        <p className="text-[11px] font-mono tracking-[0.2em] text-zinc-400 text-center uppercase font-medium">
-          A WHOOP Device is Required
+        {/* Subtitle */}
+        <p className="text-[11px] font-mono tracking-[0.15em] text-zinc-400 text-center uppercase font-medium">
+          {isRtl ? 'يلزم سوار WHOOP للقياس المباشر' : 'A WHOOP Device is Required'}
         </p>
 
         {/* Primary: I HAVE A WHOOP DEVICE */}
         <motion.button
           whileTap={{ scale: 0.98 }}
           onClick={onHaveDevice}
-          className="w-full h-14 rounded-full bg-white text-black font-extrabold text-sm tracking-[0.14em] uppercase shadow-[0_4px_25px_rgba(255,255,255,0.25)] hover:bg-zinc-200 transition-all flex items-center justify-center cursor-pointer"
+          className="w-full h-14 rounded-full bg-white text-black font-extrabold text-sm tracking-[0.08em] uppercase shadow-[0_4px_25px_rgba(255,255,255,0.2)] hover:bg-zinc-200 transition-all flex items-center justify-center cursor-pointer"
         >
-          I HAVE A WHOOP DEVICE
+          {isRtl ? 'لدي سوار WHOOP' : 'I HAVE A WHOOP DEVICE'}
         </motion.button>
 
         {/* Secondary: I DO NOT HAVE A WHOOP DEVICE */}
         <motion.button
           whileTap={{ scale: 0.98 }}
           onClick={onNoDevice}
-          className="w-full h-14 rounded-full bg-white/10 backdrop-blur-xl text-white font-bold text-sm tracking-[0.12em] uppercase border border-white/15 hover:bg-white/15 transition-all flex items-center justify-center cursor-pointer"
+          className="w-full h-14 rounded-full bg-white/10 backdrop-blur-xl text-white font-bold text-sm tracking-[0.06em] uppercase border border-white/15 hover:bg-white/15 transition-all flex items-center justify-center cursor-pointer"
         >
-          I DO NOT HAVE A WHOOP DEVICE
+          {isRtl ? 'متابعة بدون سوار حالياً' : 'CONTINUE WITHOUT DEVICE'}
         </motion.button>
 
         {/* Optional Sign In Link */}
@@ -154,7 +162,11 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
             onClick={onSignIn}
             className="mt-1 text-xs font-mono text-zinc-400 hover:text-white transition-colors text-center tracking-wider py-1 cursor-pointer"
           >
-            Already have an account? <span className="text-[#00F0FF] underline underline-offset-4 font-semibold">Sign In</span>
+            {isRtl ? (
+              <>لديك حساب بالفعل؟ <span className="text-[#00F0FF] underline underline-offset-4 font-semibold">تسجيل الدخول</span></>
+            ) : (
+              <>Already have an account? <span className="text-[#00F0FF] underline underline-offset-4 font-semibold">Sign In</span></>
+            )}
           </button>
         )}
       </motion.div>

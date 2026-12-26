@@ -281,7 +281,7 @@ export const HypnogramChart: React.FC<HypnogramChartProps> = ({ timeline, height
         {/* Active Hover Inspection Badge */}
         {hovered && (
           <div
-            className="absolute top-3 z-20 px-3 py-1.5 rounded-xl bg-[#12161E]/95 border border-white/20 backdrop-blur-md shadow-lg flex items-center gap-2.5 text-xs font-mono pointer-events-none transition-all duration-150 animate-in fade-in"
+            className="absolute top-3 z-20 px-3 py-1.5 rounded-xl bg-[#12161E]/98 border border-white/20 shadow-lg flex items-center gap-2.5 text-xs font-mono pointer-events-none transition-all duration-150 animate-in fade-in"
             style={{
               left: isRtl ? undefined : Math.min(Math.max(10, (hovered.x / svgWidth) * 100), 70) + '%',
               right: isRtl ? Math.min(Math.max(10, 100 - (hovered.x / svgWidth) * 100), 70) + '%' : undefined,

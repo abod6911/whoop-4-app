@@ -23,6 +23,10 @@ import {
   DEFAULT_REQUIRED_SCOPES,
 } from '../services/whoopApiService';
 import { sleepEngine } from '../services/sleepEngine';
+import { biometricEngine } from '../utils/biometricEngine';
+import { storageService } from '../services/StorageService';
+import { whoopDb } from '../services/whoopDatabase';
+import { localDateKey } from '../utils/dateKey';
 import type { ProcessedWhoopSleep } from '../types/whoop';
 
 interface WhoopCloudApiModalProps {
@@ -45,6 +49,7 @@ export const WhoopCloudApiModal: React.FC<WhoopCloudApiModalProps> = ({
   const [rawResponseText, setRawResponseText] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [successSleep, setSuccessSleep] = useState<ProcessedWhoopSleep | null>(null);
+  const [syncCounts, setSyncCounts] = useState<{ sleep: number; recovery: number; cycles: number; workouts: number } | null>(null);
   const [showRawJson, setShowRawJson] = useState(false);
   const [copiedAuthUrl, setCopiedAuthUrl] = useState(false);
 
@@ -80,6 +85,7 @@ export const WhoopCloudApiModal: React.FC<WhoopCloudApiModalProps> = ({
     setStatusCode(null);
     setRawResponseText(null);
     setSuccessSleep(null);
+    setSyncCounts(null);
 
     const token = tokenInput.trim() || whoopApiService.getAccessToken();
     if (!token) {
@@ -92,63 +98,154 @@ export const WhoopCloudApiModal: React.FC<WhoopCloudApiModalProps> = ({
     whoopApiService.setTokens({ accessToken: token });
 
     try {
-      console.log('[Modal Debug] Initiating WHOOP API Sleep Fetch...');
-      const endpoint = `${WHOOP_API_BASE_URL}/activity/sleep?limit=10`;
+      const result = await whoopApiService.syncFullOfficialAccount(token);
+      setStatusCode(result.sleepStatus || 200);
+      setRawResponseText(JSON.stringify(result.rawSummary, null, 2));
 
-      // Direct fetch with full instrumentation for debugging
-      const res = await fetch(endpoint, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
+      if (result.errors.length > 0 && result.sleepRecords.length === 0 && result.recoveryRecords.length === 0 && result.cycleRecords.length === 0) {
+        throw new Error(result.errors.join(' | '));
+      }
+
+      // 1. Ingest Official Sleep
+      let latestProcessedSleep: ProcessedWhoopSleep | null = null;
+      if (result.sleepRecords.length > 0) {
+        const nonNaps = result.sleepRecords.filter((r: any) => r.nap === false);
+        const chosenRecord = nonNaps[0] || result.sleepRecords[0];
+        latestProcessedSleep = whoopApiService.processSleepRecord(chosenRecord);
+        setSuccessSleep(latestProcessedSleep);
+        sleepEngine.ingestWhoopApiSleep(latestProcessedSleep);
+      }
+
+      // 2. Ingest Official Recovery (HRV, RHR, SpO2, Skin Temp, Recovery Score)
+      const todayKey = localDateKey();
+      let recSynced = 0;
+
+      // Pass 1: Seed rolling 14-day personal skin temperature baseline from all scored records
+      for (const rec of result.recoveryRecords) {
+        if (rec?.score_state === 'SCORED' && rec.score && typeof rec.score.skin_temp_celsius === 'number') {
+          const dKey = rec.created_at ? localDateKey(new Date(rec.created_at).getTime()) : todayKey;
+          biometricEngine.ingestHistoricalSkinTemp(dKey, Number(rec.score.skin_temp_celsius.toFixed(1)));
+        }
+      }
+      const personalTempBaseline = biometricEngine.getSkinTempBaseline();
+
+      // Pass 2: Persist each scored day with genuine delta vs personal rolling baseline
+      for (const rec of result.recoveryRecords) {
+        if (rec?.score_state === 'SCORED' && rec.score) {
+          const dKey = rec.created_at ? localDateKey(new Date(rec.created_at).getTime()) : todayKey;
+          const scoreVal = Math.round(rec.score.recovery_score);
+          const category: 'green' | 'yellow' | 'red' = scoreVal >= 67 ? 'green' : scoreVal <= 33 ? 'red' : 'yellow';
+          const rhr = typeof rec.score.resting_heart_rate === 'number' ? Math.round(rec.score.resting_heart_rate) : null;
+          const hrv = typeof rec.score.hrv_rmssd_milli === 'number' ? Math.round(rec.score.hrv_rmssd_milli) : null;
+          const spo2 = typeof rec.score.spo2_percentage === 'number' ? Math.round(rec.score.spo2_percentage) : null;
+          const skinTemp = typeof rec.score.skin_temp_celsius === 'number' ? Number(rec.score.skin_temp_celsius.toFixed(1)) : null;
+          const dayDelta = skinTemp !== null && personalTempBaseline !== null
+            ? Number((skinTemp - personalTempBaseline).toFixed(1))
+            : null;
+
+          const existing = storageService.getRealDayState(dKey);
+          storageService.saveRealDayState(dKey, {
+            dayStrain: existing?.dayStrain ?? 0,
+            activeCalories: existing?.activeCalories ?? 0,
+            zoneSeconds: existing?.zoneSeconds ?? { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+            ...existing,
+            recoveryScore: scoreVal,
+            recoveryCategory: category,
+            rhr: rhr ?? existing?.rhr ?? null,
+            hrv: hrv ?? existing?.hrv ?? null,
+            spO2: spo2 ?? existing?.spO2 ?? null,
+            skinTempCelsius: skinTemp ?? existing?.skinTempCelsius ?? null,
+            skinTempDelta: dayDelta ?? existing?.skinTempDelta ?? null,
+          });
+
+          if (dKey === todayKey && rhr !== null && hrv !== null) {
+            biometricEngine.lockDailyRecovery({
+              date: todayKey,
+              recoveryScore: scoreVal,
+              recoveryCategory: category,
+              lockedHrv: hrv,
+              lockedRhr: rhr,
+              lockedRespiratoryRate: latestProcessedSleep?.respiratoryRate ?? null,
+              lockedSkinTempCelsius: skinTemp,
+              lockedSkinTempDelta: dayDelta,
+              lockedSpO2: spo2,
+              lockedAt: Date.now(),
+              source: 'sleep',
+            });
+          }
+          recSynced++;
+        }
+      }
+
+      // 3. Ingest Official Cycles (Day Strain, Calories)
+      let cycSynced = 0;
+      for (const cyc of result.cycleRecords) {
+        if (cyc?.score_state === 'SCORED' && cyc.score) {
+          const dKey = cyc.start ? localDateKey(new Date(cyc.start).getTime()) : todayKey;
+          const strain = typeof cyc.score.strain === 'number' ? Number(cyc.score.strain.toFixed(1)) : 0;
+          const totalKcal = typeof cyc.score.kilojoule === 'number' ? Math.round(cyc.score.kilojoule / 4.184) : 0;
+          const existing = storageService.getRealDayState(dKey);
+          storageService.saveRealDayState(dKey, {
+            recoveryScore: existing?.recoveryScore ?? null,
+            recoveryCategory: existing?.recoveryCategory ?? 'calibrating',
+            rhr: existing?.rhr ?? null,
+            hrv: existing?.hrv ?? null,
+            activeCalories: existing?.activeCalories ?? 0,
+            zoneSeconds: existing?.zoneSeconds ?? { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+            ...existing,
+            dayStrain: strain,
+            totalCalories: totalKcal || existing?.totalCalories,
+          });
+          cycSynced++;
+        }
+      }
+
+      // 4. Ingest Official Workouts
+      let wkSynced = 0;
+      for (const wk of result.workoutRecords) {
+        if (wk?.score_state === 'SCORED' && wk.score && wk.start && wk.end) {
+          const startTs = new Date(wk.start).getTime();
+          const endTs = new Date(wk.end).getTime();
+          await whoopDb.saveWorkout({
+            id: `whoop-api-${wk.id}`,
+            sport: `Sport #${wk.sport_id ?? 0}`,
+            title: `WHOOP Workout`,
+            type: 'workout',
+            startTime: startTs,
+            endTime: endTs,
+            durationSec: Math.max(0, Math.round((endTs - startTs) / 1000)),
+            avgHr: wk.score.average_heart_rate ?? 0,
+            maxHr: wk.score.max_heart_rate ?? 0,
+            minHr: 0,
+            strain: typeof wk.score.strain === 'number' ? Number(wk.score.strain.toFixed(1)) : 0,
+            calories: typeof wk.score.kilojoule === 'number' ? Math.round(wk.score.kilojoule / 4.184) : 0,
+            avgHrv: 0,
+            zoneDistribution: {},
+            dataPoints: [],
+            notes: 'Official WHOOP API v1 workout',
+          }).catch(() => {});
+          wkSynced++;
+        }
+      }
+
+      setSyncCounts({
+        sleep: result.sleepRecords.length,
+        recovery: recSynced,
+        cycles: cycSynced,
+        workouts: wkSynced,
       });
 
-      setStatusCode(res.status);
-      console.log('[Modal Debug] WHOOP API HTTP Status Code:', res.status, res.statusText);
-
-      const rawText = await res.text();
-      let json: any = null;
-      try {
-        json = JSON.parse(rawText);
-        setRawResponseText(JSON.stringify(json, null, 2));
-      } catch {
-        json = { raw: rawText };
-        setRawResponseText(rawText);
+      if (result.errors.length > 0) {
+        setErrorText(result.errors.join(' | '));
       }
 
-      // Log raw response as requested in Requirement 4
-      console.log('[Modal Debug] Raw Server Response:', rawText);
-
-      if (!res.ok) {
-        const errMsg = typeof json === 'object' && json !== null
-          ? (json.message || json.error_description || json.error || rawText)
-          : rawText;
-        throw new Error(`HTTP ${res.status}: ${errMsg}`);
-      }
-
-      // Requirement 3: Read from response records, filter nap: false
-      const records = json.records || json?.data?.records || [];
-      if (!Array.isArray(records) || records.length === 0) {
-        setErrorText(isRtl ? 'تم الاتصال بالسيرفر بنجاح لكن لم يتم العثور على سجلات نوم (records: []).' : 'Connected successfully, but no sleep records returned.');
-        return;
-      }
-
-      // Filter out naps for primary sleep
-      const nonNaps = records.filter((r: any) => r.nap === false);
-      const chosenRecord = nonNaps[0] || records[0];
-
-      const processed = whoopApiService.processSleepRecord(chosenRecord);
-      setSuccessSleep(processed);
-
-      // Ingest directly into sleep engine to update app state
-      sleepEngine.ingestWhoopApiSleep(processed);
-
-      if (onSyncComplete) {
-        onSyncComplete(processed);
+      biometricEngine.notifySubscribers();
+      sleepEngine.notify();
+      if (latestProcessedSleep && onSyncComplete) {
+        onSyncComplete(latestProcessedSleep);
       }
     } catch (err: any) {
-      console.error('[Modal Debug] Error fetching sleep data:', err);
+      console.error('[Modal Debug] Error syncing WHOOP API:', err);
       setErrorText(err?.message || String(err));
     } finally {
       setIsFetching(false);
@@ -166,7 +263,7 @@ export const WhoopCloudApiModal: React.FC<WhoopCloudApiModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center items-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in"
+      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center items-center p-0 sm:p-4 bg-black/92 animate-in fade-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -289,7 +386,7 @@ export const WhoopCloudApiModal: React.FC<WhoopCloudApiModalProps> = ({
                 className="flex-1 py-1.5 px-3 rounded-lg bg-[#00A3FF] hover:bg-[#0090e0] text-black font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all shadow-[0_0_15px_rgba(0,163,255,0.3)] disabled:opacity-60"
               >
                 <RefreshCw className={`w-3 h-3 ${isFetching ? 'animate-spin' : ''}`} />
-                <span>{isFetching ? (isRtl ? 'جاري الاستعلام من WHOOP...' : 'Fetching...') : (isRtl ? 'جلب بيانات النوم الآن' : 'Fetch Sleep API')}</span>
+                <span>{isFetching ? (isRtl ? 'جاري المزامنة من WHOOP...' : 'Syncing...') : (isRtl ? 'مزامنة كامل البيانات الرسمية' : 'Sync All Official Data')}</span>
               </button>
             </div>
           </div>
@@ -322,6 +419,28 @@ export const WhoopCloudApiModal: React.FC<WhoopCloudApiModalProps> = ({
                   <div className="leading-tight text-[11px]">
                     <span className="font-bold">{isRtl ? 'خطأ في جلب البيانات: ' : 'Error: '}</span>
                     <span>{errorText}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Synced Counts Summary */}
+              {syncCounts && (
+                <div className="grid grid-cols-4 gap-1.5 text-center pt-1">
+                  <div className="p-2 rounded-lg bg-black/40 border border-white/5">
+                    <div className="text-sm font-black text-[#38BDF8] tabular-nums">{syncCounts.sleep}</div>
+                    <div className="text-[9px] text-zinc-400">{isRtl ? 'نوم' : 'Sleep'}</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-black/40 border border-white/5">
+                    <div className="text-sm font-black text-[#16EC06] tabular-nums">{syncCounts.recovery}</div>
+                    <div className="text-[9px] text-zinc-400">{isRtl ? 'تعافي' : 'Recovery'}</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-black/40 border border-white/5">
+                    <div className="text-sm font-black text-[#00A3FF] tabular-nums">{syncCounts.cycles}</div>
+                    <div className="text-[9px] text-zinc-400">{isRtl ? 'دورات' : 'Cycles'}</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-black/40 border border-white/5">
+                    <div className="text-sm font-black text-[#FFDE00] tabular-nums">{syncCounts.workouts}</div>
+                    <div className="text-[9px] text-zinc-400">{isRtl ? 'تمارين' : 'Workouts'}</div>
                   </div>
                 </div>
               )}

@@ -144,6 +144,27 @@ export function purgeLegacyMockStorage(): void {
         }
       } catch {}
     }
+
+    // 4. Clear streak keys created by legacy constructor auto-recording when no real daily records exist
+    const hasAnyRealDay = (() => {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (k.includes('_real_day_') || k.startsWith('whoop_day_')) {
+          try {
+            const p = JSON.parse(localStorage.getItem(k) || '{}');
+            if (p && (p.dayStrain > 0 || p.recoveryScore !== null || (p.hoursAsleep && p.hoursAsleep > 0) || (p.steps && p.steps > 0))) {
+              return true;
+            }
+          } catch {}
+        }
+      }
+      return false;
+    })();
+    if (!hasAnyRealDay) {
+      localStorage.removeItem('whoop_streak_active_dates');
+      localStorage.removeItem('whoop_streak_longest_record');
+    }
   } catch (e) {
     console.warn('[Storage] purgeLegacyMockStorage error:', e);
   }
@@ -437,7 +458,7 @@ class StorageService {
     return records;
   }
 
-  // List all archived dates from localStorage and Dexie for active user
+  // List all archived dates with genuine telemetry from localStorage for active user
   getAllArchivedDates(): string[] {
     const datesSet = new Set<string>();
     const prefix1 = this.activeUserId ? `user_${this.activeUserId}_day_` : 'whoop_day_';
@@ -445,10 +466,24 @@ class StorageService {
     if (typeof localStorage !== 'undefined') {
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key && key.startsWith(prefix1)) {
-          datesSet.add(key.replace(prefix1, ''));
-        } else if (key && key.startsWith(prefix2)) {
-          datesSet.add(key.replace(prefix2, ''));
+        if (!key) continue;
+        if (key.startsWith(prefix1) || key.startsWith(prefix2)) {
+          try {
+            const parsed = JSON.parse(localStorage.getItem(key) || '{}');
+            const hasReal =
+              parsed &&
+              (parsed.dayStrain > 0 ||
+                parsed.recoveryScore !== null ||
+                (parsed.activeCalories && parsed.activeCalories > 0) ||
+                (parsed.steps && parsed.steps > 0) ||
+                parsed.rhr !== null ||
+                parsed.hrv !== null ||
+                (parsed.hoursAsleep !== null && parsed.hoursAsleep > 0));
+            if (hasReal) {
+              const datePart = key.startsWith(prefix1) ? key.replace(prefix1, '') : key.replace(prefix2, '');
+              datesSet.add(datePart);
+            }
+          } catch {}
         }
       }
     }

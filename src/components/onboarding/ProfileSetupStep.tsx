@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, HelpCircle, Activity, Heart, Moon, Flame, AlertCircle, X, Check } from 'lucide-react';
 import type { UserProfile, UserSettings } from '../../types/whoop';
 import { authService } from '../../services/authService';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 export interface ProfileSetupStepProps {
   email: string;
@@ -19,6 +20,7 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
   onHelp,
   onSuccess,
 }) => {
+  const { language, isRtl, dir } = useLanguage();
   const [fullName, setFullName] = useState('');
   const [gender, setGender] = useState<'male' | 'female'>('male');
   const [age, setAge] = useState<number>(20);
@@ -56,7 +58,7 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
         hrvBaseline: defaultHrv,
         sleepNeedHours: defaultSleepNeed,
         profileConfirmed: true,
-        language: 'ar',
+        language,
       };
 
       const newProfile = await authService.signUp({
@@ -74,7 +76,7 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[100dvh] max-w-md mx-auto bg-[#0B0D10] text-white flex flex-col justify-between select-none overflow-hidden font-sans">
+    <div dir={dir} className="relative w-full h-[100dvh] max-w-md mx-auto bg-[#0B0D10] text-white flex flex-col justify-between select-none overflow-hidden font-sans">
       {/* Background ambient lighting */}
       <div className="absolute top-10 left-10 w-72 h-72 rounded-full bg-[#0093E9]/10 blur-[110px] pointer-events-none" />
       <div className="absolute bottom-10 right-10 w-72 h-72 rounded-full bg-[#00F0FF]/5 blur-[100px] pointer-events-none" />
@@ -87,11 +89,11 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
           aria-label="Back to Password"
           className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 transition-colors active:scale-95 cursor-pointer"
         >
-          <ChevronLeft className="w-6 h-6 stroke-[2.5]" />
+          <ChevronLeft className={`w-6 h-6 stroke-[2.5] ${isRtl ? 'rotate-180' : ''}`} />
         </button>
 
-        <span className="text-[9px] font-mono tracking-[0.2em] text-[#00F0FF] uppercase bg-[#00F0FF]/10 px-3 py-1 rounded-full border border-[#00F0FF]/25 font-bold">
-          STEP 3 OF 3: BASELINE CALIBRATION
+        <span className="text-[9px] font-mono tracking-[0.15em] text-[#00F0FF] uppercase bg-[#00F0FF]/10 px-3 py-1 rounded-full border border-[#00F0FF]/25 font-bold whitespace-nowrap">
+          {isRtl ? 'الخطوة 3 من 3: المعايرة الأساسية' : 'STEP 3 OF 3: BASELINE'}
         </span>
 
         <button
@@ -112,11 +114,13 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
           transition={{ duration: 0.4 }}
           className="flex flex-col"
         >
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">
-            Calibrate Your Baseline
+          <h1 className="text-2xl font-extrabold text-white tracking-tight text-start">
+            {isRtl ? 'عايِر خط الأساس الفسيولوجي' : 'Calibrate Your Baseline'}
           </h1>
-          <p className="mt-1 text-xs text-zinc-400 leading-relaxed font-normal">
-            Enter your physiological metrics so WHOOP algorithms can accurately track your daily strain, calories, and recovery from day one.
+          <p className="mt-1 text-xs text-zinc-400 leading-relaxed font-normal text-start">
+            {isRtl
+              ? 'أدخل بياناتك الجسدية لحساب الجهد والسعرات ومناطق النبض بدقة.'
+              : 'Enter your physiological metrics so WHOOP algorithms can accurately track your daily strain, calories, and recovery from day one.'}
           </p>
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
@@ -124,15 +128,15 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
             <div>
               <label
                 htmlFor="fullname-input"
-                className="block text-[10px] font-mono font-bold tracking-[0.2em] text-zinc-400 uppercase mb-1.5"
+                className="block text-[10px] font-mono font-bold tracking-[0.15em] text-zinc-400 uppercase mb-1.5 text-start"
               >
-                FULL NAME
+                {isRtl ? 'الاسم الكامل' : 'FULL NAME'}
               </label>
               <input
                 id="fullname-input"
                 type="text"
                 autoFocus
-                placeholder="e.g. Mohammad"
+                placeholder={isRtl ? 'مثال: محمد' : 'e.g. Mohammad'}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 className="w-full h-12 bg-[#14181F] border border-white/10 rounded-2xl px-4 text-white text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#00F0FF] focus:ring-1 focus:ring-[#00F0FF]/50 transition-all shadow-inner"
@@ -141,8 +145,8 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
 
             {/* Gender Segmented Control */}
             <div>
-              <label className="block text-[10px] font-mono font-bold tracking-[0.2em] text-zinc-400 uppercase mb-1.5">
-                BIOLOGICAL SEX (BMR CALIBRATION)
+              <label className="block text-[10px] font-mono font-bold tracking-[0.15em] text-zinc-400 uppercase mb-1.5 text-start">
+                {isRtl ? 'الجنس (لمعايرة معدل الأيض)' : 'BIOLOGICAL SEX (BMR CALIBRATION)'}
               </label>
               <div className="grid grid-cols-2 gap-2 p-1 bg-[#14181F] border border-white/10 rounded-2xl">
                 <button
@@ -155,7 +159,7 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
                   }`}
                 >
                   {gender === 'male' && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                  Male
+                  {isRtl ? 'ذكر' : 'Male'}
                 </button>
                 <button
                   type="button"
@@ -167,7 +171,7 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
                   }`}
                 >
                   {gender === 'female' && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                  Female
+                  {isRtl ? 'أنثى' : 'Female'}
                 </button>
               </div>
             </div>
@@ -178,11 +182,11 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
               <div>
                 <label
                   htmlFor="age-input"
-                  className="block text-[10px] font-mono font-bold tracking-[0.16em] text-zinc-400 uppercase mb-1.5"
+                  className="block text-[10px] font-mono font-bold tracking-[0.12em] text-zinc-400 uppercase mb-1.5 text-start"
                 >
-                  AGE
+                  {isRtl ? 'العمر' : 'AGE'}
                 </label>
-                <div className="relative">
+                <div className="relative" dir="ltr">
                   <input
                     id="age-input"
                     type="number"
@@ -199,11 +203,11 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
               <div>
                 <label
                   htmlFor="weight-input"
-                  className="block text-[10px] font-mono font-bold tracking-[0.16em] text-zinc-400 uppercase mb-1.5"
+                  className="block text-[10px] font-mono font-bold tracking-[0.12em] text-zinc-400 uppercase mb-1.5 text-start"
                 >
-                  WEIGHT
+                  {isRtl ? 'الوزن' : 'WEIGHT'}
                 </label>
-                <div className="relative">
+                <div className="relative" dir="ltr">
                   <input
                     id="weight-input"
                     type="number"
@@ -223,11 +227,11 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
               <div>
                 <label
                   htmlFor="height-input"
-                  className="block text-[10px] font-mono font-bold tracking-[0.16em] text-zinc-400 uppercase mb-1.5"
+                  className="block text-[10px] font-mono font-bold tracking-[0.12em] text-zinc-400 uppercase mb-1.5 text-start"
                 >
-                  HEIGHT
+                  {isRtl ? 'الطول' : 'HEIGHT'}
                 </label>
-                <div className="relative">
+                <div className="relative" dir="ltr">
                   <input
                     id="height-input"
                     type="number"
@@ -249,10 +253,10 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-mono font-bold tracking-wider text-zinc-400 uppercase flex items-center gap-1.5">
                   <Activity className="w-3.5 h-3.5 text-[#00F0FF]" />
-                  WHOOP ALGORITHM AUTO-CALIBRATION
+                  {isRtl ? 'معايرة الخوارزمية المبدئية' : 'ALGORITHM BASELINE PREVIEW'}
                 </span>
                 <span className="text-[9px] font-mono text-[#16EC06] bg-[#16EC06]/10 px-2 py-0.5 rounded font-bold">
-                  READY
+                  {isRtl ? 'جاهز' : 'READY'}
                 </span>
               </div>
 
@@ -260,32 +264,32 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
                 <div className="flex items-center gap-2 p-2 rounded-xl bg-black/40 border border-white/5">
                   <Heart className="w-4 h-4 text-rose-500 flex-shrink-0" />
                   <div>
-                    <div className="text-[9px] font-mono text-zinc-400 uppercase">MAX HR (EST.)</div>
-                    <div className="text-white font-extrabold text-xs">{calculatedMaxHr} <span className="text-[9px] text-zinc-500 font-normal">BPM</span></div>
+                    <div className="text-[9px] font-mono text-zinc-400 uppercase">{isRtl ? 'أقصى نبض (تقديري)' : 'MAX HR (EST.)'}</div>
+                    <div className="text-white font-extrabold text-xs inline-flex items-baseline gap-1" dir="ltr"><span>{calculatedMaxHr}</span><span className="text-[9px] text-zinc-500 font-normal">BPM</span></div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 p-2 rounded-xl bg-black/40 border border-white/5">
                   <Flame className="w-4 h-4 text-amber-500 flex-shrink-0" />
                   <div>
-                    <div className="text-[9px] font-mono text-zinc-400 uppercase">RESTING HR BASELINE</div>
-                    <div className="text-white font-extrabold text-xs">{defaultRestingHr} <span className="text-[9px] text-zinc-500 font-normal">BPM</span></div>
+                    <div className="text-[9px] font-mono text-zinc-400 uppercase">{isRtl ? 'خط أساس نبض الراحة' : 'RHR BASELINE'}</div>
+                    <div className="text-white font-extrabold text-xs inline-flex items-baseline gap-1" dir="ltr"><span>{defaultRestingHr}</span><span className="text-[9px] text-zinc-500 font-normal">BPM</span></div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 p-2 rounded-xl bg-black/40 border border-white/5">
                   <Activity className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                   <div>
-                    <div className="text-[9px] font-mono text-zinc-400 uppercase">HRV BASELINE</div>
-                    <div className="text-white font-extrabold text-xs">{defaultHrv} <span className="text-[9px] text-zinc-500 font-normal">MS</span></div>
+                    <div className="text-[9px] font-mono text-zinc-400 uppercase">{isRtl ? 'خط أساس HRV' : 'HRV BASELINE'}</div>
+                    <div className="text-white font-extrabold text-xs inline-flex items-baseline gap-1" dir="ltr"><span>{defaultHrv}</span><span className="text-[9px] text-zinc-500 font-normal">MS</span></div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 p-2 rounded-xl bg-black/40 border border-white/5">
                   <Moon className="w-4 h-4 text-indigo-400 flex-shrink-0" />
                   <div>
-                    <div className="text-[9px] font-mono text-zinc-400 uppercase">SLEEP NEED</div>
-                    <div className="text-white font-extrabold text-xs">{defaultSleepNeed} <span className="text-[9px] text-zinc-500 font-normal">HRS</span></div>
+                    <div className="text-[9px] font-mono text-zinc-400 uppercase">{isRtl ? 'احتياج النوم' : 'SLEEP NEED'}</div>
+                    <div className="text-white font-extrabold text-xs inline-flex items-baseline gap-1" dir="ltr"><span>{defaultSleepNeed}</span><span className="text-[9px] text-zinc-500 font-normal">HRS</span></div>
                   </div>
                 </div>
               </div>
@@ -325,10 +329,10 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
           {isSubmitting ? (
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-              <span>INITIALIZING SECURE PROFILE...</span>
+              <span>{isRtl ? 'جاري إنشاء الحساب...' : 'INITIALIZING SECURE PROFILE...'}</span>
             </div>
           ) : (
-            <span>CREATE ACCOUNT & PAIR STRAP</span>
+            <span>{isRtl ? 'إنشاء الحساب وربط السوار' : 'CREATE ACCOUNT & PAIR STRAP'}</span>
           )}
         </motion.button>
       </div>
@@ -351,7 +355,7 @@ export const ProfileSetupStep: React.FC<ProfileSetupStepProps> = ({
               <button
                 type="button"
                 onClick={() => setShowInfoModal(false)}
-                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
+                className="absolute top-4 end-4 w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

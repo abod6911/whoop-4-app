@@ -4,6 +4,7 @@ import { ChevronLeft, HelpCircle, Eye, EyeOff, AlertCircle, X, KeyRound } from '
 import type { UserProfile } from '../../types/whoop';
 import { authService } from '../../services/authService';
 import { AnimatedWhoopSeal, WhoopCircularButton, HeroVideoBackground } from './OnboardingMedia';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 export interface PasswordStepProps {
   email: string;
@@ -22,6 +23,7 @@ export const PasswordStep: React.FC<PasswordStepProps> = ({
   onNewUserPassword,
   onForgotPassword,
 }) => {
+  const { isRtl, dir } = useLanguage();
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -66,7 +68,7 @@ export const PasswordStep: React.FC<PasswordStepProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[100dvh] max-w-md mx-auto bg-[#0B0D10] text-white flex flex-col justify-between p-6 select-none overflow-hidden">
+    <div dir={dir} className="relative w-full h-[100dvh] max-w-md mx-auto bg-[#0B0D10] text-white flex flex-col justify-between p-6 select-none overflow-hidden">
       {/* Ambient Hero Video Backdrop */}
       <HeroVideoBackground overlayOpacity={0.78} />
 
@@ -78,11 +80,11 @@ export const PasswordStep: React.FC<PasswordStepProps> = ({
           aria-label="Back to Email"
           className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 transition-colors active:scale-95 cursor-pointer"
         >
-          <ChevronLeft className="w-6 h-6 stroke-[2.5]" />
+          <ChevronLeft className={`w-6 h-6 stroke-[2.5] ${isRtl ? 'rotate-180' : ''}`} />
         </button>
 
-        <span className="text-[10px] font-mono tracking-[0.25em] text-zinc-500 font-semibold uppercase">
-          STEP 2 OF 3
+        <span className="text-[10px] font-mono tracking-[0.2em] text-zinc-400 font-semibold uppercase">
+          {isRtl ? 'الخطوة 2 من 3' : 'STEP 2 OF 3'}
         </span>
 
         <button
@@ -110,13 +112,17 @@ export const PasswordStep: React.FC<PasswordStepProps> = ({
 
           {/* Headline */}
           <h1 className="mt-4 text-3xl font-extrabold text-white tracking-tight">
-            Enter Your Password
+            {isRtl ? 'أدخل كلمة المرور' : 'Enter Your Password'}
           </h1>
 
           {/* Subtitle & User's Email Badge */}
-          <div className="mt-2 text-sm text-zinc-400 leading-relaxed font-normal">
-            <span>Enter the password linked to this email to continue:</span>
-            <div className="mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono text-[#00F0FF] shadow-inner">
+          <div className="mt-2 text-sm text-zinc-400 leading-relaxed font-normal text-start">
+            <span>
+              {isRtl
+                ? 'أدخل كلمة المرور المرتبطة بهذا البريد الإلكتروني للمتابعة:'
+                : 'Enter the password linked to this email to continue:'}
+            </span>
+            <div className="mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono text-[#00F0FF] shadow-inner" dir="ltr">
               <span className="truncate max-w-[240px]">{email}</span>
             </div>
           </div>
@@ -125,15 +131,16 @@ export const PasswordStep: React.FC<PasswordStepProps> = ({
           <div className="mt-6 w-full">
             <label
               htmlFor="password-input"
-              className="block text-[11px] font-mono font-bold tracking-[0.2em] text-zinc-400 uppercase mb-2.5"
+              className="block text-[11px] font-mono font-bold tracking-[0.15em] text-zinc-400 uppercase mb-2.5 text-start"
             >
-              PASSWORD
+              {isRtl ? 'كلمة المرور' : 'PASSWORD'}
             </label>
 
-            <div className="relative">
+            <div className="relative" dir="ltr">
               <input
                 id="password-input"
                 type={showPassword ? 'text' : 'password'}
+                dir="ltr"
                 autoComplete="current-password"
                 autoFocus
                 value={password}
@@ -184,9 +191,9 @@ export const PasswordStep: React.FC<PasswordStepProps> = ({
               <button
                 type="button"
                 onClick={handleForgotClick}
-                className="text-[11px] font-mono font-bold tracking-[0.16em] text-[#00F0FF] hover:text-[#0093E9] uppercase hover:underline underline-offset-4 transition-colors cursor-pointer"
+                className="text-[11px] font-mono font-bold tracking-[0.12em] text-[#00F0FF] hover:text-[#0093E9] uppercase hover:underline underline-offset-4 transition-colors cursor-pointer"
               >
-                FORGOT PASSWORD?
+                {isRtl ? 'نسيت كلمة المرور؟' : 'FORGOT PASSWORD?'}
               </button>
             </div>
           </div>
@@ -198,7 +205,7 @@ export const PasswordStep: React.FC<PasswordStepProps> = ({
         <WhoopCircularButton
           active={isPasswordValid}
           loading={isVerifying}
-          label="NEXT"
+          label={isRtl ? 'التالي' : 'NEXT'}
           onClick={() => handleSubmit()}
         />
       </div>

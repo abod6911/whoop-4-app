@@ -24,6 +24,12 @@ import {
   X,
   Shield,
   Bluetooth,
+  Sparkles,
+  Wind,
+  BookOpen,
+  Moon,
+  Vibrate,
+  Cloud,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { whoopBleEngine } from '../../services/whoopBleEngine';
@@ -31,6 +37,7 @@ import { useLanguage } from '../../i18n/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { whoopDb } from '../../services/whoopDatabase';
 import { localDateKey } from '../../utils/dateKey';
+import { getAthleteInitials } from '../../utils/initials';
 
 interface MoreViewProps {
   settings: UserSettings;
@@ -46,11 +53,17 @@ interface MoreViewProps {
   onRefreshSessions: () => void;
   onOpenNotifications?: () => void;
   onAddAccount?: () => void;
+  onOpenCoachChat?: () => void;
+  onOpenBreathePacer?: () => void;
+  onOpenDailyJournal?: () => void;
+  onOpenSleepPlanner?: () => void;
+  onOpenHapticAlarm?: () => void;
+  onOpenCloudSync?: () => void;
 }
 
 type SubScreen = 'menu' | 'device' | 'account' | 'app_settings' | 'privacy' | 'tutorials' | 'about';
 
-export const MoreView: React.FC<MoreViewProps> = ({
+const MoreViewComponent: React.FC<MoreViewProps> = ({
   settings,
   sessions,
   metadata,
@@ -64,6 +77,12 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onRefreshSessions,
   onOpenNotifications,
   onAddAccount,
+  onOpenCoachChat,
+  onOpenBreathePacer,
+  onOpenDailyJournal,
+  onOpenSleepPlanner,
+  onOpenHapticAlarm,
+  onOpenCloudSync,
 }) => {
   const { language, setLanguage, t, isRtl } = useLanguage();
   const { currentUser, profiles, switchUser, logout } = useAuth();
@@ -76,6 +95,10 @@ export const MoreView: React.FC<MoreViewProps> = ({
   const [archivedCycleCount, setArchivedCycleCount] = useState<number>(() => {
     return storageService.getAllArchivedDates().length;
   });
+
+  React.useEffect(() => {
+    document.querySelector('main')?.scrollTo({ top: 0 });
+  }, [subScreen]);
 
   React.useEffect(() => {
     whoopDb.getDailyRecordCount().then((count) => {
@@ -291,7 +314,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   className="w-12 h-12 rounded-2xl flex items-center justify-center text-white font-extrabold text-base shadow-lg border border-white/20 select-none overflow-hidden"
                   style={{ backgroundColor: settings?.avatarColor || currentUser?.avatarColor || '#0093E9' }}
                 >
-                  {settings?.avatarUrl ? (<img src={settings.avatarUrl} alt={settings.name} className="w-full h-full object-cover rounded-2xl" />) : ((currentUser?.fullName || settings.name || 'W').charAt(0).toUpperCase())}
+                  {settings?.avatarUrl ? (<img src={settings.avatarUrl} alt={settings.name} className="w-full h-full object-cover rounded-2xl" />) : getAthleteInitials(currentUser?.fullName || settings.name)}
                 </div>
                 <div>
                   <div className="text-sm font-black text-white font-condensed tracking-wide flex items-center gap-2">
@@ -353,29 +376,188 @@ export const MoreView: React.FC<MoreViewProps> = ({
           </div>
 
           {/* 100% Offline PWA Ready Status Banner */}
-          <div className="p-3.5 rounded-[20px] bg-gradient-to-r from-[#12151A] to-[#161B23] border border-[#16EC06]/30 flex items-center justify-between shadow-lg">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-[#16EC06]/15 border border-[#16EC06]/30 flex items-center justify-center text-[#16EC06]">
+          <div className="p-3.5 rounded-[20px] bg-gradient-to-r from-[#12151A] to-[#161B23] border border-[#16EC06]/30 flex items-center justify-between gap-3 shadow-lg">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 shrink-0 rounded-full bg-[#16EC06]/15 border border-[#16EC06]/30 flex items-center justify-center text-[#16EC06]">
                 <CheckCircle2 className="w-4 h-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="text-xs font-black uppercase font-condensed tracking-wider text-white flex items-center gap-1.5">
-                  <span>{isRtl ? 'جاهز للعمل دون إنترنت بالكامل' : '100% OFFLINE READY'}</span>
-                  <span className="text-[10px] text-[#16EC06] font-bold">✓</span>
+                  <span className="truncate">{isRtl ? 'جاهز للعمل دون إنترنت بالكامل' : '100% OFFLINE READY'}</span>
+                  <span className="text-[10px] text-[#16EC06] font-bold shrink-0">✓</span>
                 </div>
-                <div className="text-[11px] text-zinc-400 font-mono">
+                <div className="text-[11px] text-zinc-400 font-mono leading-snug">
                   {isRtl
                     ? `${archivedCycleCount} دورة فسيولوجية محفوظة محلياً في الذاكرة`
                     : `${archivedCycleCount} physiological cycles stored on device`}
                 </div>
               </div>
             </div>
-            <span className="text-[10px] font-condensed font-black px-2 py-1 rounded-md bg-[#16EC06]/10 text-[#16EC06] border border-[#16EC06]/20">
+            <span className="shrink-0 text-[10px] font-condensed font-black px-2 py-1 rounded-md bg-[#16EC06]/10 text-[#16EC06] border border-[#16EC06]/20">
               PWA
             </span>
           </div>
 
+          {/* PHYSIOLOGICAL & AI TOOLS SECTION */}
           <div className="rounded-[24px] bg-[#12151A] border border-white/5 divide-y divide-white/5 overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#0F1216] border-b border-white/5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400 font-condensed">
+                {isRtl ? 'الأدوات الذكية والفسيولوجية' : 'PHYSIOLOGICAL & AI TOOLS'}
+              </span>
+            </div>
+
+            {/* WHOOP COACH AI */}
+            {onOpenCoachChat && (
+              <button
+                onClick={onOpenCoachChat}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#161C24] transition-colors group cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-2xl bg-[#00F0FF]/15 border border-[#00F0FF]/30 flex items-center justify-center text-[#00F0FF] group-hover:scale-105 transition-transform shadow-[0_0_10px_rgba(0,240,255,0.25)]">
+                    <Sparkles className="w-5 h-5 text-[#00F0FF]" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white font-sans flex items-center gap-1.5">
+                      <span>{isRtl ? 'مدرب WHOOP الذكي (AI Coach)' : 'WHOOP Coach AI Assistant'}</span>
+                      <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#00F0FF]/20 text-[#00F0FF] font-bold">
+                        AI
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-sans">
+                      {isRtl ? 'تحليل فسيولوجي سريري وتوجيه تدريبي فوري' : 'Clinical sports physiology & instant workout guidance'}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-500 group-hover:text-white transition-colors ${isRtl ? 'rotate-180' : ''}`} />
+              </button>
+            )}
+
+            {/* HRV RESONANCE BREATHE PACER */}
+            {onOpenBreathePacer && (
+              <button
+                onClick={onOpenBreathePacer}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#161C24] transition-colors group cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-2xl bg-[#00A3FF]/15 border border-[#00A3FF]/30 flex items-center justify-center text-[#00A3FF] group-hover:scale-105 transition-transform">
+                    <Wind className="w-5 h-5 text-[#00A3FF]" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white font-sans">
+                      {isRtl ? 'جلسة تنفس الرنين (HRV Coherence)' : 'HRV Resonance Breathe Pacer'}
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-sans">
+                      {isRtl ? 'تنفس مهدئ بتردد 0.1Hz لخفض التوتر وتنشيط العصب المبهم' : '0.1 Hz Guided breathing to down-regulate stress'}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-500 group-hover:text-white transition-colors ${isRtl ? 'rotate-180' : ''}`} />
+              </button>
+            )}
+
+            {/* DAILY JOURNAL */}
+            {onOpenDailyJournal && (
+              <button
+                onClick={onOpenDailyJournal}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#161C24] transition-colors group cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-2xl bg-[#16EC06]/15 border border-[#16EC06]/30 flex items-center justify-center text-[#16EC06] group-hover:scale-105 transition-transform">
+                    <BookOpen className="w-5 h-5 text-[#16EC06]" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white font-sans">
+                      {isRtl ? 'سجل WHOOP اليومي' : 'WHOOP Daily Journal'}
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-sans">
+                      {isRtl ? 'تسجيل 15+ سلوك واحتساب أثرها على الاستشفاء' : 'Log 15+ daily behaviors & calculate recovery correlations'}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-500 group-hover:text-white transition-colors ${isRtl ? 'rotate-180' : ''}`} />
+              </button>
+            )}
+
+            {/* SLEEP PLANNER */}
+            {onOpenSleepPlanner && (
+              <button
+                onClick={onOpenSleepPlanner}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#161C24] transition-colors group cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-2xl bg-[#7B61FF]/15 border border-[#7B61FF]/30 flex items-center justify-center text-[#00F0FF] group-hover:scale-105 transition-transform">
+                    <Moon className="w-5 h-5 text-[#00F0FF]" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white font-sans">
+                      {isRtl ? 'مخطط النوم والمنبه الذكي' : 'Sleep Planner & Smart Alarm'}
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-sans">
+                      {isRtl ? 'حاسبة وقت النوم وسد فجوة الإجهاد التراكمي' : 'Target bedtime calculator & strain debt compensation'}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-500 group-hover:text-white transition-colors ${isRtl ? 'rotate-180' : ''}`} />
+              </button>
+            )}
+
+            {/* SILENT HAPTIC ALARM */}
+            {onOpenHapticAlarm && (
+              <button
+                onClick={onOpenHapticAlarm}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#161C24] transition-colors group cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-2xl bg-[#FFDE00]/15 border border-[#FFDE00]/30 flex items-center justify-center text-[#FFDE00] group-hover:scale-105 transition-transform">
+                    <Vibrate className="w-5 h-5 text-[#FFDE00]" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white font-sans">
+                      {isRtl ? 'منبه اهتزاز السوار الصامت' : 'Silent Strap Haptic Alarm'}
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-sans">
+                      {isRtl ? 'وقت محدد، هدف النوم، أو التعافي الأخضر' : 'Exact time, sleep need % or In-The-Green haptic wake'}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-500 group-hover:text-white transition-colors ${isRtl ? 'rotate-180' : ''}`} />
+              </button>
+            )}
+
+            {/* WHOOP CLOUD API SYNC */}
+            {onOpenCloudSync && (
+              <button
+                onClick={onOpenCloudSync}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#161C24] transition-colors group cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-2xl bg-[#0093E9]/15 border border-[#0093E9]/30 flex items-center justify-center text-[#0093E9] group-hover:scale-105 transition-transform">
+                    <Cloud className="w-5 h-5 text-[#0093E9]" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white font-sans flex items-center gap-1.5">
+                      <span>{isRtl ? 'مزامنة سحابة WHOOP الرسمية' : 'WHOOP Cloud API Sync'}</span>
+                      <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#0093E9]/20 text-[#0093E9] font-bold">
+                        API v1
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-sans">
+                      {isRtl ? 'ربط الحساب الرسمي عبر OAuth واستيراد جلسات النوم والتعافي' : 'Connect official OAuth & pull certified sleep/recovery cycles'}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-500 group-hover:text-white transition-colors ${isRtl ? 'rotate-180' : ''}`} />
+              </button>
+            )}
+          </div>
+
+          <div className="rounded-[24px] bg-[#12151A] border border-white/5 divide-y divide-white/5 overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#0F1216] border-b border-white/5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400 font-condensed">
+                {isRtl ? 'إعدادات النظام والسوار' : 'SYSTEM & HARDWARE'}
+              </span>
+            </div>
+
             {/* DEVICE SETTINGS */}
             <button
               onClick={() => setSubScreen('device')}
@@ -712,7 +894,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                 </div>
                 <div>
                   <div className="text-xs font-bold text-white uppercase font-sans">
-                    {t('language')} / LANGUAGE
+                    {isRtl ? 'اللغة' : 'Language'}
                   </div>
                   <div className="text-[10px] text-zinc-400 font-sans">
                     {isRtl ? 'اختر لغة واجهة التطبيق' : 'Choose app display language'}
@@ -737,7 +919,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               >
                 <div>
                   <div className="text-sm font-black font-condensed">العربية</div>
-                  <div className="text-[10px] font-mono text-zinc-400">Arabic (RTL)</div>
+                  <div className="text-[10px] font-mono text-zinc-400" dir="ltr">RTL</div>
                 </div>
                 {language === 'ar' && <CheckCircle2 className="w-4 h-4 text-[#16EC06]" />}
               </button>
@@ -754,7 +936,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               >
                 <div>
                   <div className="text-sm font-black font-condensed">English</div>
-                  <div className="text-[10px] font-mono text-zinc-400">الإنجليزية (LTR)</div>
+                  <div className="text-[10px] font-mono text-zinc-400" dir="ltr">LTR</div>
                 </div>
                 {language === 'en' && <CheckCircle2 className="w-4 h-4 text-[#0093E9]" />}
               </button>
@@ -931,7 +1113,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsSwitchAccountOpen(false)}
-                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
+                className="absolute top-4 end-4 w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1074,3 +1256,5 @@ export const MoreView: React.FC<MoreViewProps> = ({
     </div>
   );
 };
+
+export const MoreView = React.memo(MoreViewComponent);

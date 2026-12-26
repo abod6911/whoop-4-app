@@ -100,9 +100,8 @@ class StreakEngine {
   private listeners: Set<(summary: StreakSummary) => void> = new Set();
 
   constructor() {
-    if (typeof window !== 'undefined') {
-      this.recordDayActivity(localDateKey());
-    }
+    // Strict Zero-Mock Rule: do NOT record a streak day just for opening the app.
+    // Days are recorded strictly when genuine strap telemetry or logged cycles exist.
   }
 
   public subscribe(cb: (summary: StreakSummary) => void): () => void {
@@ -140,7 +139,7 @@ class StreakEngine {
     try {
       const history = storageService.getDaysHistory(60);
       history.forEach((rec) => {
-        if (rec.dayStrain > 0 || rec.recoveryScore !== null || rec.hoursAsleep) {
+        if (rec.dayStrain > 0 || rec.recoveryScore !== null || (typeof rec.hoursAsleep === 'number' && rec.hoursAsleep > 0)) {
           dates.add(rec.date);
         }
       });

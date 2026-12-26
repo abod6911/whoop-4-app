@@ -26,9 +26,12 @@ import {
   TrendingUp,
   Footprints,
   Share2,
+  MapPin,
+  Thermometer,
+  RefreshCw,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { TAP } from '../motion/springs';
+import { TAP, BUTTON_SPRING, CARD_STAGGER_CONTAINER, CARD_STAGGER_ITEM } from '../motion/springs';
 import { HeartbeatBadge, EcgWave } from '../motion/LiveHeartbeat';
 import {
   ResponsiveContainer,
@@ -62,15 +65,18 @@ interface OverviewViewProps {
   onRefreshSessions?: () => void;
   onOpenStreakModal?: () => void;
   onOpenQuickAction?: () => void;
+  onConnectStrap?: () => void;
+  onOpenCloudSync?: () => void;
 }
 
 import { useLanguage } from '../../i18n/LanguageContext';
 import { StreakBadge } from '../StreakBadge';
 import { useAuth } from '../../context/AuthContext';
 import { AnimatedStepCounter } from '../AnimatedStepCounter';
-import { ImuDiagnosticHud } from '../ImuDiagnosticHud';
+import { pedometerEngine } from '../../services/pedometerEngine';
+import { whoopBleEngine } from '../../services/whoopBleEngine';
 
-export const OverviewView: React.FC<OverviewViewProps> = ({
+const OverviewViewComponent: React.FC<OverviewViewProps> = ({
   metrics,
   healthMetrics,
   sessions,
@@ -89,6 +95,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onRefreshSessions,
   onOpenStreakModal,
   onOpenQuickAction,
+  onConnectStrap,
+  onOpenCloudSync,
 }) => {
   const { t, isRtl, dayNames, formatNumber } = useLanguage();
   const { currentUser } = useAuth();
@@ -100,8 +108,39 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [editingSport, setEditingSport] = useState<string>('');
   const [isSportPickerOpen, setIsSportPickerOpen] = useState(false);
   const [isStepPulsing, setIsStepPulsing] = useState(false);
-  const [showImuHud, setShowImuHud] = useState(false);
+  const [strapImuStatus, setStrapImuStatus] = useState(() => pedometerEngine.getState().strapImuStatus);
+  const [tempPollFeedback, setTempPollFeedback] = useState<string | null>(null);
+  const [isPollingTemp, setIsPollingTemp] = useState(false);
   const prevStepsRef = useRef<number>(metrics.steps || 0);
+
+  const handlePollThermistor = async () => {
+    hapticLight();
+    setIsPollingTemp(true);
+    setTempPollFeedback(null);
+    try {
+      const ok = await whoopBleEngine.requestSkinTemperaturePoll();
+      setTempPollFeedback(
+        ok
+          ? isRtl
+            ? 'تم إرسال طلب القراءة للسوار'
+            : 'Thermistor poll sent to strap'
+          : isRtl
+          ? 'السوار غير متصل بالبلوتوث'
+          : 'Strap not connected via BLE'
+      );
+    } catch {
+      setTempPollFeedback(isRtl ? 'تعذر إرسال الطلب للسوار' : 'Could not poll thermistor');
+    } finally {
+      setIsPollingTemp(false);
+      setTimeout(() => setTempPollFeedback(null), 3500);
+    }
+  };
+
+  useEffect(() => {
+    return pedometerEngine.subscribe((s) => {
+      setStrapImuStatus(s.strapImuStatus);
+    });
+  }, []);
 
   useEffect(() => {
     if (metrics.steps && metrics.steps > prevStepsRef.current) {
@@ -171,9 +210,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     }
   };
 
-  // 100% Real Stress formatting from WHOOP 4.0 telemetry
+  // 100% Real Stress formatting from WHOOP 4.0 telemetry (never show clock time while calibrating)
   const stressScore = metrics.stressScore;
-  const stressTime = metrics.timestamp
+  const stressTime = stressScore !== null && metrics.timestamp
     ? new Date(metrics.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : '--';
 
@@ -235,15 +274,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     : [];
 
   return (
-    <div className="space-y-3 sm:space-y-4 pb-6 overflow-x-hidden animate-in fade-in duration-300 select-none">
+    <motion.div
+      variants={CARD_STAGGER_CONTAINER}
+      initial="hidden"
+      animate="visible"
+      className="space-y-3 sm:space-y-4 pb-6 overflow-x-hidden select-none"
+    >
       {/* 1. Official WHOOP Concentric 3-Layer Ring Gauge around the "W" Logo (00:01) */}
-      <div className="py-1">
+      <motion.div variants={CARD_STAGGER_ITEM} className="py-1">
         <WhoopConcentricTripleGauge
           metrics={metrics}
           onSelectTab={onSelectSubTab}
           activeSubTab="overview"
         />
-      </div>
+      </motion.div>
 
       {/* Reconnection & Offline Steps Catch-Up Sync Banner */}
       {metadata.isSyncing && metadata.syncStatusText && (
@@ -288,64 +332,122 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* WHOOP Wear Streak Milestone Hero Card */}
       {onOpenStreakModal && (
-        <StreakBadge variant="card" onClick={onOpenStreakModal} />
+        <motion.div variants={CARD_STAGGER_ITEM}>
+          <StreakBadge variant="card" onClick={onOpenStreakModal} />
+        </motion.div>
       )}
 
-      {/* Live Heartbeat & High-DPI Real-Time ECG Wave Card */}
-      {metrics.currentHr !== null && metrics.onWrist !== false && (
-        <div className="rounded-[24px] bg-[#12151A] border border-white/10 p-3.5 space-y-2.5 shadow-lg shadow-black/40">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <HeartbeatBadge bpm={metrics.currentHr} onWrist={metrics.onWrist} />
-              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400 font-condensed">
-                {isRtl ? 'المخطط القلبي اللحظي' : 'REAL-TIME ECG TRACE'}
-              </span>
-            </div>
-            <span className="text-[10px] font-mono text-zinc-500">70 px/s</span>
+      {/* Live Heartbeat & Clinical Lead-I ECG Monitor Card */}
+      <motion.div
+        variants={CARD_STAGGER_ITEM}
+        className="rounded-[22px] bg-[#12151A] border border-white/[0.08] p-3.5 sm:p-4 space-y-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <HeartbeatBadge bpm={metrics.currentHr} onWrist={metrics.onWrist} />
+            <span className="text-[11px] font-black uppercase tracking-wider text-white font-condensed truncate">
+              {isRtl ? 'تخطيط القلب الحي' : 'LIVE HEART & ECG'}
+            </span>
           </div>
-          <EcgWave bpm={metrics.currentHr} height={60} speedPxPerSec={70} />
+          {metrics.currentHr !== null && metrics.onWrist !== false ? (
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-[#16EC06] bg-[#16EC06]/10 border border-[#16EC06]/25 px-2 py-0.5 rounded-full shrink-0" dir="ltr">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#16EC06] animate-pulse" />
+              LIVE PPG
+            </span>
+          ) : onConnectStrap ? (
+            <motion.button
+              type="button"
+              data-motion="true"
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.94 }}
+              transition={BUTTON_SPRING}
+              onClick={() => {
+                hapticLight();
+                onConnectStrap();
+              }}
+              className="text-[10px] font-bold font-sans text-[#00F0FF] bg-[#00F0FF]/10 border border-[#00F0FF]/25 hover:bg-[#00F0FF]/20 px-2.5 py-1 rounded-full shrink-0 transition-colors"
+            >
+              {isRtl ? 'ربط السوار' : 'Connect'}
+            </motion.button>
+          ) : null}
         </div>
-      )}
+        <EcgWave
+          bpm={metrics.currentHr}
+          lastRrMs={metrics.lastRR}
+          onWrist={metrics.onWrist}
+          height={92}
+          speedPxPerSec={88}
+          color="#16EC06"
+          showHud
+        />
+        <div className="flex items-center justify-between gap-2 text-[11px] font-sans text-zinc-400 px-0.5">
+          <span className="leading-relaxed">
+            {metrics.currentHr !== null && metrics.onWrist !== false
+              ? isRtl
+                ? `نبض حي مباشر من سوار WHOOP • المنطقة ${metrics.currentZone}`
+                : `Live stream from WHOOP strap • Zone ${metrics.currentZone}`
+              : isRtl
+              ? 'اربط سوار WHOOP 4.0 لعرض تخطيط النبض الحقيقي لحظياً — بدون نبضات وهمية'
+              : 'Connect WHOOP 4.0 to stream live ECG waveform — zero simulated beats'}
+          </span>
+        </div>
+      </motion.div>
 
-      {/* 2. "Your Daily Outlook" Card (00:04) */}
-      <div className="rounded-[20px] sm:rounded-[24px] bg-[#12151A] border border-[#6366F1]/30 p-3.5 sm:p-4 relative overflow-hidden shadow-lg shadow-[#6366F1]/5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-xs sm:text-sm font-black tracking-wider font-condensed text-white">
-              {isRtl ? 'نظرتك اليومية' : 'Your Daily Outlook'}
+      {/* 2. "Your Daily Outlook" Card (Refined Obsidian Editorial Brief) */}
+      <motion.div
+        variants={CARD_STAGGER_ITEM}
+        className="rounded-[22px] bg-[#12151A] border border-white/[0.08] p-4 relative overflow-hidden shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+      >
+        <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] shrink-0" />
+            <span className="text-xs font-black uppercase tracking-wider font-condensed text-white truncate">
+              {isRtl ? 'التقرير اليومي' : 'DAILY OUTLOOK'}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Animated vertical spring bars */}
-            <div className="flex items-end gap-1 h-4">
-              <motion.span animate={{ height: ['40%', '85%', '50%'] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }} className="w-1 bg-[#6366F1]/70 rounded-full" />
-              <motion.span animate={{ height: ['65%', '100%', '80%'] }} transition={{ duration: 2.1, repeat: Infinity, ease: 'easeInOut', delay: 0.2 }} className="w-1 bg-[#6366F1] rounded-full" />
-              <motion.span animate={{ height: ['30%', '75%', '45%'] }} transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut', delay: 0.4 }} className="w-1 bg-[#6366F1]/50 rounded-full" />
-              <motion.span animate={{ height: ['55%', '90%', '65%'] }} transition={{ duration: 2.3, repeat: Infinity, ease: 'easeInOut', delay: 0.1 }} className="w-1 bg-[#6366F1]/80 rounded-full" />
-            </div>
-          </div>
+          <span className="text-[10px] font-sans font-medium text-zinc-400 bg-white/[0.04] border border-white/[0.07] px-2.5 py-0.5 rounded-full shrink-0">
+            {isRtl ? 'مدرب WHOOP' : 'WHOOP COACH'}
+          </span>
         </div>
 
-        <p className="text-xs text-zinc-300 font-sans mt-2 leading-relaxed">
+        <p className="text-xs text-zinc-300 font-sans mt-2.5 leading-relaxed">
           {isRtl
             ? 'اكتشف التحليلات والتوصيات اليومية المخصصة لك من مدرب WHOOP لتحسين أدائك وروتينك.'
             : "Discover today's personalized insights and recommendations from WHOOP Coach to optimize your daily routine."}
         </p>
 
-        <button
-          onClick={() => setIsOutlookModalOpen(true)}
-          className="mt-3 text-xs font-black uppercase tracking-wider font-condensed text-[#00F0FF] flex items-center gap-1 hover:underline active:scale-[0.98] transition-transform"
+        <motion.button
+          type="button"
+          data-motion="true"
+          whileHover={{ y: -1 }}
+          whileTap={{ scale: 0.96 }}
+          transition={BUTTON_SPRING}
+          onClick={() => {
+            hapticLight();
+            setIsOutlookModalOpen(true);
+          }}
+          className="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-xs font-bold font-sans text-white transition-colors"
         >
-          <span>{isRtl ? 'عرض التقرير اليومي' : 'GET MY OUTLOOK'}</span>
-          <span>{isRtl ? '←' : '→'}</span>
-        </button>
-      </div>
+          <span>{isRtl ? 'عرض التقرير اليومي' : 'Get My Outlook'}</span>
+          <ChevronRight className={`w-3.5 h-3.5 text-zinc-300 ${isRtl ? 'rotate-180' : ''}`} />
+        </motion.button>
+      </motion.div>
 
       {/* 3. "Ask WHOOP anything" Interactive AI Coach Bar (00:04) */}
-      <button
-        onClick={onOpenCoachChat}
-        className="w-full px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-full bg-[#16191E] border border-white/10 hover:border-zinc-700 flex items-center gap-3 text-start transition-all active:scale-[0.98] shadow-sm min-h-[44px]"
+      <motion.button
+        type="button"
+        data-motion="true"
+        variants={CARD_STAGGER_ITEM}
+        whileHover={{ y: -1 }}
+        whileTap={{ scale: 0.98 }}
+        transition={BUTTON_SPRING}
+        onClick={() => {
+          hapticLight();
+          onOpenCoachChat();
+        }}
+        className="w-full px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-full bg-[#16191E] border border-white/10 hover:border-white/20 flex items-center gap-3 text-start transition-colors shadow-sm min-h-[44px]"
       >
         <div className="w-6 h-6 rounded-full bg-[#0A0C0F] border border-white/15 flex items-center justify-center flex-shrink-0">
           <WhoopEmblemIcon size={14} variant="monogram" />
@@ -353,17 +455,25 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <span className="text-xs text-zinc-400 font-sans flex-1 truncate">
           {t('askCoach')}
         </span>
-      </button>
+      </motion.button>
 
       {/* 4. Side-by-Side HEALTH MONITOR & STRESS MONITOR Cards (00:05) */}
-      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+      <motion.div variants={CARD_STAGGER_ITEM} className="grid grid-cols-2 gap-2 sm:gap-3">
         {/* Left: HEALTH MONITOR */}
-        <button
-          onClick={onOpenHealthMonitorModal}
-          className="p-3 sm:p-3.5 rounded-[20px] sm:rounded-[22px] bg-[#12151A] border border-white/5 hover:border-zinc-700 text-start transition-all active:scale-[0.98] flex flex-col justify-between min-h-[108px] sm:h-[112px]"
+        <motion.button
+          type="button"
+          data-motion="true"
+          whileHover={{ y: -1 }}
+          whileTap={{ scale: 0.96 }}
+          transition={BUTTON_SPRING}
+          onClick={() => {
+            hapticLight();
+            onOpenHealthMonitorModal();
+          }}
+          className="p-3 sm:p-3.5 rounded-[20px] sm:rounded-[22px] bg-[#12151A] border border-white/[0.08] hover:border-white/20 text-start transition-colors flex flex-col justify-between min-h-[108px] sm:h-[112px]"
         >
-          <div className="flex items-center justify-between text-[11px] sm:text-xs font-black uppercase tracking-wider text-white font-condensed">
-            <span className="truncate">{t('healthMonitor')}</span>
+          <div className="flex items-center justify-between text-[11px] sm:text-xs font-black uppercase tracking-wider text-white font-condensed gap-1">
+            <span className="truncate">{isRtl ? 'مراقب الصحة' : t('healthMonitor')}</span>
             <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 shrink-0 ${isRtl ? 'rotate-180' : ''}`} />
           </div>
 
@@ -380,12 +490,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </div>
             </div>
           </div>
-        </button>
+        </motion.button>
 
         {/* Right: STRESS MONITOR */}
-        <button
-          onClick={onOpenStressMonitorModal}
-          className="p-3 sm:p-3.5 rounded-[20px] sm:rounded-[22px] bg-[#12151A] border border-white/5 hover:border-zinc-700 text-start transition-all active:scale-[0.98] flex flex-col justify-between min-h-[108px] sm:h-[112px]"
+        <motion.button
+          type="button"
+          data-motion="true"
+          whileHover={{ y: -1 }}
+          whileTap={{ scale: 0.96 }}
+          transition={BUTTON_SPRING}
+          onClick={() => {
+            hapticLight();
+            onOpenStressMonitorModal();
+          }}
+          className="p-3 sm:p-3.5 rounded-[20px] sm:rounded-[22px] bg-[#12151A] border border-white/[0.08] hover:border-white/20 text-start transition-colors flex flex-col justify-between min-h-[108px] sm:h-[112px]"
         >
           <div className="flex items-center justify-between text-[11px] sm:text-xs font-black uppercase tracking-wider text-white font-condensed">
             <span className="truncate">{t('stressMonitor')}</span>
@@ -414,8 +532,193 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <div className={`flex-1 rounded-r-full transition-opacity ${stressScore !== null && stressScore >= 2.0 ? 'bg-[#FF3344] opacity-100' : 'bg-[#FF3344]/30'}`} />
             </div>
           </div>
-        </button>
-      </div>
+        </motion.button>
+      </motion.div>
+
+      {/* Dedicated Real WHOOP 4.0 Skin Temperature Card */}
+      {(() => {
+        const tempC = metrics.skinTempCelsius;
+        const tempDelta = metrics.skinTempDelta;
+        const personalBaseline = biometricEngine.getSkinTempBaseline();
+        const hasTemp = tempC !== null;
+        const isElevated = tempDelta !== null && tempDelta > 0.8;
+        const isCool = tempDelta !== null && tempDelta < -0.8;
+        const statusTone = !hasTemp
+          ? 'text-zinc-400 bg-white/[0.04] border-white/[0.08]'
+          : tempDelta === null
+          ? 'text-[#00F0FF] bg-[#00F0FF]/10 border-[#00F0FF]/25'
+          : isElevated
+          ? 'text-[#FF8A00] bg-[#FF8A00]/10 border-[#FF8A00]/30'
+          : isCool
+          ? 'text-[#00F0FF] bg-[#00F0FF]/10 border-[#00F0FF]/25'
+          : 'text-[#16EC06] bg-[#16EC06]/10 border-[#16EC06]/25';
+        const statusLabel = !hasTemp
+          ? metadata.connected
+            ? isRtl
+              ? 'بانتظار حساس الحرارة'
+              : 'Awaiting Thermistor'
+            : isRtl
+            ? 'غير مقاسة'
+            : 'Not Measured'
+          : tempDelta === null
+          ? isRtl
+            ? 'بناء خط الأساس'
+            : 'Day 1 Baseline'
+          : isElevated
+          ? isRtl
+            ? 'أعلى من الأساس'
+            : 'Elevated'
+          : isCool
+          ? isRtl
+            ? 'أقل من الأساس'
+            : 'Below Baseline'
+          : isRtl
+          ? 'ضمن خط الأساس'
+          : 'Within Baseline';
+        // Indicator position strictly when real delta exists (mapped -2°C..+2°C -> 10%..90%)
+        const markerPercent =
+          hasTemp && tempDelta !== null
+            ? Math.max(8, Math.min(92, 50 + (tempDelta / 2.0) * 40))
+            : hasTemp
+            ? 50
+            : null;
+
+        return (
+          <motion.div
+            variants={CARD_STAGGER_ITEM}
+            className="rounded-[22px] bg-[#12151A] border border-white/[0.08] p-4 space-y-3 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-[#00F0FF]/10 border border-[#00F0FF]/20 flex items-center justify-center shrink-0">
+                  <Thermometer className="w-4 h-4 text-[#00F0FF]" />
+                </div>
+                <span className="text-xs font-black uppercase tracking-wider text-white font-condensed truncate">
+                  {isRtl ? 'حرارة الجلد والجسم' : 'SKIN TEMPERATURE'}
+                </span>
+              </div>
+              <span className={`inline-flex items-center text-[10px] font-bold font-sans px-2.5 py-1 rounded-full border shrink-0 ${statusTone}`}>
+                {statusLabel}
+              </span>
+            </div>
+
+            <div className="flex items-end justify-between gap-3">
+              <div className="flex items-baseline gap-2.5">
+                <span className="text-3xl font-black font-condensed text-white tabular-nums tracking-tight" dir="ltr">
+                  {hasTemp ? `${tempC.toFixed(1)}°C` : '--°C'}
+                </span>
+                {tempDelta !== null && (
+                  <span
+                    className={`text-xs font-black font-condensed px-2 py-0.5 rounded-full border tabular-nums ${
+                      isElevated
+                        ? 'text-[#FF8A00] border-[#FF8A00]/30 bg-[#FF8A00]/10'
+                        : isCool
+                        ? 'text-[#00F0FF] border-[#00F0FF]/30 bg-[#00F0FF]/10'
+                        : 'text-[#16EC06] border-[#16EC06]/30 bg-[#16EC06]/10'
+                    }`}
+                    dir="ltr"
+                  >
+                    {tempDelta >= 0 ? '+' : ''}
+                    {tempDelta.toFixed(1)}°C
+                  </span>
+                )}
+              </div>
+
+              <div className="text-end text-[11px] font-sans text-zinc-400">
+                {personalBaseline !== null ? (
+                  <span>
+                    {isRtl ? 'خط الأساس: ' : 'Baseline: '}
+                    <span className="font-condensed font-bold text-zinc-200 tabular-nums" dir="ltr">
+                      {personalBaseline.toFixed(1)}°C
+                    </span>
+                  </span>
+                ) : (
+                  <span>{isRtl ? 'متوسط 14 يوماً شخصي' : '14-day personal baseline'}</span>
+                )}
+              </div>
+            </div>
+
+            {/* Thermal Baseline Range Bar */}
+            <div className="space-y-1.5">
+              <div className="relative h-1.5 w-full rounded-full overflow-hidden bg-gradient-to-r from-[#00F0FF]/45 via-[#16EC06]/45 to-[#FF8A00]/45">
+                {markerPercent !== null && (
+                  <div
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white border-2 border-[#06090C] shadow"
+                    style={{ left: `${markerPercent}%` }}
+                  />
+                )}
+              </div>
+              <div className="flex items-center justify-between text-[10px] font-sans text-zinc-500">
+                <span>{isRtl ? 'منخفضة' : 'Cool'}</span>
+                <span>{isRtl ? 'خط الأساس' : 'Baseline'}</span>
+                <span>{isRtl ? 'مرتفعة' : 'Elevated'}</span>
+              </div>
+            </div>
+
+            {/* Honest Status Note & Live Actions */}
+            <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
+              {!hasTemp && (
+                <p className="text-[11px] text-zinc-400 font-sans leading-relaxed">
+                  {isRtl
+                    ? 'سوار WHOOP 4.0 يقيس حرارة الجلد عبر الحساس الحراري المدمج وتُنشر القراءة الرسمية (skin_temp_celsius) عبر مزامنة حساب WHOOP أو بث 0x2A1C — لا نعرض أي رقم تقديري أو وهمي.'
+                    : 'WHOOP 4.0 measures skin temperature with its onboard thermistor and publishes skin_temp_celsius via WHOOP Cloud or BLE 0x2A1C — zero fabricated values.'}
+                </p>
+              )}
+              {tempPollFeedback && (
+                <p className="text-[11px] font-sans text-[#00F0FF]">{tempPollFeedback}</p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {metadata.connected && (
+                  <motion.button
+                    type="button"
+                    data-motion="true"
+                    whileHover={{ y: -1 }}
+                    whileTap={{ scale: 0.95 }}
+                    transition={BUTTON_SPRING}
+                    onClick={handlePollThermistor}
+                    disabled={isPollingTemp}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00F0FF]/10 border border-[#00F0FF]/25 hover:bg-[#00F0FF]/20 text-[11px] font-bold font-sans text-[#00F0FF] transition-colors disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isPollingTemp ? 'animate-spin' : ''}`} />
+                    <span>{isRtl ? 'تحديث حساس الحرارة' : 'Poll Thermistor'}</span>
+                  </motion.button>
+                )}
+                {onOpenCloudSync && (
+                  <motion.button
+                    type="button"
+                    data-motion="true"
+                    whileHover={{ y: -1 }}
+                    whileTap={{ scale: 0.95 }}
+                    transition={BUTTON_SPRING}
+                    onClick={() => {
+                      hapticLight();
+                      onOpenCloudSync();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.1] hover:bg-white/[0.1] text-[11px] font-semibold font-sans text-zinc-200 transition-colors"
+                  >
+                    <span>{isRtl ? 'مزامنة حساب WHOOP' : 'Sync WHOOP Cloud'}</span>
+                  </motion.button>
+                )}
+                <motion.button
+                  type="button"
+                  data-motion="true"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.95 }}
+                  transition={BUTTON_SPRING}
+                  onClick={() => {
+                    hapticLight();
+                    onOpenHealthMonitorModal();
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/[0.03] border border-white/[0.06] hover:bg-white/[0.08] text-[11px] font-medium font-sans text-zinc-400 hover:text-white transition-colors"
+                >
+                  <span>{isRtl ? 'مراقب الصحة' : 'Health Monitor'}</span>
+                  <ChevronRight className={`w-3 h-3 ${isRtl ? 'rotate-180' : ''}`} />
+                </motion.button>
+              </div>
+            </div>
+          </motion.div>
+        );
+      })()}
 
 
       {/* 5. "My Day" Section (00:32 – 00:54) */}
@@ -922,9 +1225,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         {/* Metric Row 5: STEPS & CADENCE (Real-time Live IMU / RSC Steps & Offline Reconciliation) */}
         {dashboardPrefs.steps && (
           <div className="space-y-2">
-            <div
-              onClick={() => setShowImuHud(!showImuHud)}
-              className={`p-3.5 sm:p-4 rounded-[20px] sm:rounded-[22px] bg-[#12151A] border transition-all duration-300 shadow-lg shadow-black/40 flex items-center justify-between relative overflow-hidden group cursor-pointer ${
+            <motion.div
+              whileTap={{ scale: 0.99 }}
+              onClick={() => onSelectSubTab('strain')}
+              className={`p-3.5 sm:p-4 rounded-[20px] sm:rounded-[22px] bg-[#12151A] border transition-all duration-300 shadow-lg shadow-black/40 flex flex-col gap-3 relative overflow-hidden group cursor-pointer ${
                 isStepPulsing
                   ? 'border-[#16EC06] shadow-[0_0_25px_rgba(22,236,6,0.25)] scale-[1.01]'
                   : 'border-white/10 hover:border-[#16EC06]/30'
@@ -935,67 +1239,85 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 isStepPulsing ? 'opacity-100' : 'opacity-40 group-hover:opacity-100'
               }`} />
 
-              <div className="flex items-center gap-2.5 sm:gap-3 relative z-10 min-w-0">
-                {/* Bouncing Footprint Micro-Animation */}
-                <motion.div
-                  animate={isStepPulsing ? {
-                    scale: [1, 1.25, 1],
-                    rotate: [0, -10, 10, 0],
-                  } : (metadata.connected && metrics.cadence > 0 ? {
-                    y: [0, -3.5, 0],
-                    scale: [1, 1.08, 1],
-                    rotate: [0, -3, 3, 0],
-                  } : {})}
-                  transition={{
-                    duration: isStepPulsing ? 0.4 : 1.2,
-                    repeat: isStepPulsing ? 1 : (metadata.connected && metrics.cadence > 0 ? Infinity : 0),
-                    ease: 'easeInOut',
-                  }}
-                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-colors shadow-md shrink-0 ${
-                    isStepPulsing
-                      ? 'bg-[#16EC06]/30 border-2 border-[#16EC06] text-white shadow-[#16EC06]/50'
-                      : (metadata.connected
-                          ? 'bg-[#16EC06]/15 border border-[#16EC06]/30 text-[#16EC06] shadow-[#16EC06]/20'
-                          : 'bg-zinc-800/40 border border-white/5 text-zinc-500')
-                  }`}
-                >
-                  <Footprints className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.2]" />
-                </motion.div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-black uppercase tracking-wider text-white font-condensed">
-                      {t('steps')}
-                    </span>
-                    {metadata.connected ? (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#16EC06]/15 border border-[#16EC06]/30 text-[9px] font-mono font-bold text-[#16EC06]">
-                        <span className={`w-1.5 h-1.5 rounded-full bg-[#16EC06] ${metrics.cadence > 0 ? 'animate-ping' : ''}`} />
-                        {metrics.cadence > 0 ? (isRtl ? 'حركة حية' : 'ACTIVE') : (isRtl ? 'مزامنة حية' : 'LIVE')}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-zinc-800 border border-white/5 text-[9px] font-mono font-bold text-zinc-500">
-                        <span className="w-1.5 h-1.5 rounded-full bg-zinc-600" />
-                        {isRtl ? 'غير متصل' : 'OFFLINE'}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setShowImuHud(!showImuHud);
+              <div className="space-y-2.5 w-full relative z-10">
+                {/* Row 1: Icon + Title + Status Badge  |  Step Count */}
+                <div className="flex items-center justify-between gap-3 w-full">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <motion.div
+                      animate={isStepPulsing ? {
+                        scale: [1, 1.2, 1],
+                        rotate: [0, -8, 8, 0],
+                      } : (metadata.connected && metrics.cadence > 0 ? {
+                        y: [0, -3, 0],
+                        scale: [1, 1.06, 1],
+                      } : {})}
+                      transition={{
+                        duration: isStepPulsing ? 0.35 : 1.1,
+                        repeat: isStepPulsing ? 1 : (metadata.connected && metrics.cadence > 0 ? Infinity : 0),
+                        ease: 'easeInOut',
                       }}
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${
-                        showImuHud
-                          ? 'bg-[#00F0FF]/20 text-[#00F0FF] border-[#00F0FF]/40'
-                          : 'bg-white/5 hover:bg-white/10 text-zinc-400 border-white/10'
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors shadow-md shrink-0 ${
+                        isStepPulsing
+                          ? 'bg-[#16EC06]/30 border border-[#16EC06] text-white'
+                          : (strapImuStatus === 'streaming'
+                              ? 'bg-[#16EC06]/15 border border-[#16EC06]/30 text-[#16EC06]'
+                              : 'bg-zinc-800/50 border border-white/5 text-zinc-500')
                       }`}
                     >
-                      {showImuHud ? (isRtl ? 'إخفاء HUD' : 'HIDE HUD') : (isRtl ? 'تشخيص HUD' : 'IMU HUD')}
-                    </button>
+                      <Footprints className="w-4 h-4 stroke-[2.2]" />
+                    </motion.div>
+                    <div className="min-w-0 flex flex-col items-start gap-1">
+                      <span className="text-xs font-black uppercase tracking-wider text-white font-condensed leading-none">
+                        {t('steps')}
+                      </span>
+                      {strapImuStatus === 'streaming' ? (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#16EC06]/15 border border-[#16EC06]/30 text-[9px] font-mono font-bold text-[#16EC06] whitespace-nowrap">
+                          <span className={`w-1.5 h-1.5 rounded-full bg-[#16EC06] ${metrics.cadence > 0 ? 'animate-ping' : ''}`} />
+                          {metrics.cadence > 0 ? (isRtl ? 'حركة حية من السوار' : 'STRAP ACTIVE') : (isRtl ? 'متصل • حساس الحركة' : 'STRAP IMU')}
+                        </span>
+                      ) : strapImuStatus === 'awaiting_imu' ? (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#00A3FF]/10 border border-[#00A3FF]/25 text-[9px] font-mono font-bold text-[#00A3FF] whitespace-nowrap">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#00A3FF] animate-pulse" />
+                          {isRtl ? 'متصل • بانتظار الخطوات' : 'AWAITING STRAP IMU'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-zinc-800 border border-white/5 text-[9px] font-mono font-bold text-zinc-500 whitespace-nowrap">
+                          <span className="w-1.5 h-1.5 rounded-full bg-zinc-600" />
+                          {isRtl ? 'غير متصل بالسوار' : 'DISCONNECTED'}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-zinc-400 font-mono mt-0.5 truncate">
-                    {t('target')}: {(settings?.stepGoal || 10000).toLocaleString()} ({Math.min(100, Math.round(((metrics.steps || 0) / (settings?.stepGoal || 10000)) * 100))}%) • {metrics.cadence > 0 ? `${metrics.cadence} spm` : (metadata.connected ? (isRtl ? 'حساس IMU متصل' : 'IMU Active') : (isRtl ? 'غير متصل' : 'Disconnected'))}
+
+                  <div className="text-end shrink-0">
+                    <div className="inline-flex items-baseline gap-1" dir="ltr">
+                      <motion.span
+                        animate={isStepPulsing ? { scale: [1, 1.15, 1], color: ['#ffffff', '#16EC06', '#ffffff'] } : {}}
+                        transition={{ duration: 0.4 }}
+                        className="text-2xl sm:text-3xl font-black font-condensed text-white tabular-nums inline-block"
+                      >
+                        <AnimatedStepCounter value={metrics.steps || 0} resetKey={currentUser?.id} isPulsing={isStepPulsing} />
+                      </motion.span>
+                      <span className="text-[10px] sm:text-xs text-[#16EC06] font-bold font-condensed uppercase">
+                        {isRtl ? 'خطوة' : 'steps'}
+                      </span>
+                    </div>
                   </div>
-                  <div className="w-full max-w-[140px] h-1 bg-white/5 rounded-full mt-1 overflow-hidden">
+                </div>
+
+                {/* Row 2: Goal Progress Bar */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
+                    <span>
+                      {t('target')}: <span dir="ltr">{(settings?.stepGoal || 10000).toLocaleString()}</span> ({Math.min(100, Math.round(((metrics.steps || 0) / (settings?.stepGoal || 10000)) * 100))}%)
+                    </span>
+                    <span className="text-zinc-500">
+                      {strapImuStatus === 'streaming'
+                        ? (isRtl ? 'قراءة مباشرة' : 'Live IMU')
+                        : (isRtl ? 'من السوار فقط' : 'Strap-only')}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-[#16EC06] to-[#00F0FF] rounded-full transition-all duration-500"
                       style={{ width: `${Math.min(100, Math.round(((metrics.steps || 0) / (settings?.stepGoal || 10000)) * 100))}%` }}
@@ -1004,39 +1326,40 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 relative z-10 shrink-0">
-                <div className="text-end">
-                  <div className="flex items-baseline justify-end gap-1">
-                    <motion.span
-                      animate={isStepPulsing ? { scale: [1, 1.15, 1], color: ['#ffffff', '#16EC06', '#ffffff'] } : {}}
-                      transition={{ duration: 0.4 }}
-                      className="text-2xl sm:text-3xl font-black font-condensed text-white tabular-nums drop-shadow-[0_2px_10px_rgba(22,236,6,0.3)] inline-block"
-                    >
-                      <AnimatedStepCounter value={metrics.steps || 0} resetKey={currentUser?.id} isPulsing={isStepPulsing} />
-                    </motion.span>
-                    <span className="text-[11px] sm:text-xs text-[#16EC06] font-bold font-condensed uppercase tracking-wider">
-                      {isRtl ? 'خطوة' : 'steps'}
-                    </span>
-                  </div>
-                  <div className="text-[10px] sm:text-[11px] font-bold font-condensed text-zinc-400 tracking-wide mt-0.5">
-                    {metadata.connected ? (isRtl ? 'الخطوات المنجزة' : 'COMPLETED STEPS') : (isRtl ? 'آخر إجمالي محفوظ' : 'LAST PERSISTED')}
-                  </div>
+              {/* Sub-bar: Distance, Step Caloric Burn, and Cadence Locomotion */}
+              <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-white/5 text-center relative z-10 bg-white/[0.02] -mx-3.5 sm:-mx-4 -mb-3.5 sm:-mb-4 px-3.5 sm:px-4 pb-2.5 rounded-b-[20px]">
+                <div className="flex flex-col items-center">
+                  <span className="text-[9px] uppercase tracking-wider font-mono text-zinc-400 flex items-center gap-1">
+                    <MapPin className="w-2.5 h-2.5 text-[#00F0FF]" />
+                    {isRtl ? 'المسافة' : 'DISTANCE'}
+                  </span>
+                  <span className="text-xs sm:text-sm font-black font-condensed text-white tabular-nums mt-0.5 inline-flex items-baseline gap-1" dir="ltr">
+                    <span>{(((metrics.steps || 0) * ((settings?.heightCm || 178) * 0.415)) / 100000).toFixed(2)}</span>
+                    <span className="text-[10px] text-[#00F0FF] font-normal">km</span>
+                  </span>
                 </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-500 group-hover:text-white transition-colors shrink-0 ${showImuHud ? 'rotate-90' : (isRtl ? 'rotate-180' : '')}`} />
+                <div className="flex flex-col items-center border-x border-white/5">
+                  <span className="text-[9px] uppercase tracking-wider font-mono text-zinc-400 flex items-center gap-1">
+                    <Flame className="w-2.5 h-2.5 text-[#FF5E00]" />
+                    {isRtl ? 'سعرات الخطوات' : 'CALORIES'}
+                  </span>
+                  <span className="text-xs sm:text-sm font-black font-condensed text-[#FF5E00] tabular-nums mt-0.5 inline-flex items-baseline gap-1" dir="ltr">
+                    <span>{Math.round((metrics.steps || 0) * ((settings?.weightKg || 75) * 0.00057))}</span>
+                    <span className="text-[10px] text-zinc-400 font-normal">kcal</span>
+                  </span>
+                </div>
+                <div className="flex flex-col items-center">
+                  <span className="text-[9px] uppercase tracking-wider font-mono text-zinc-400 flex items-center gap-1">
+                    <Activity className="w-2.5 h-2.5 text-[#16EC06]" />
+                    {isRtl ? 'الإيقاع' : 'CADENCE'}
+                  </span>
+                  <span className="text-xs sm:text-sm font-black font-condensed text-[#16EC06] tabular-nums mt-0.5 inline-flex items-baseline gap-1" dir="ltr">
+                    <span>{metrics.cadence || 0}</span>
+                    <span className="text-[10px] text-zinc-400 font-normal">spm</span>
+                  </span>
+                </div>
               </div>
-            </div>
-
-            {/* Expandable IMU Real-Time Diagnostic HUD */}
-            {showImuHud && (
-              <motion.div
-                initial={{ opacity: 0, y: -8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2 }}
-              >
-                <ImuDiagnosticHud isCollapsible={false} defaultExpanded={true} />
-              </motion.div>
-            )}
+            </motion.div>
           </div>
         )}
 
@@ -1051,17 +1374,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <div className="text-xs font-black uppercase tracking-wider text-zinc-400 font-condensed">
                   {t('totalCalories')}
                 </div>
-                <div className="text-[10px] text-zinc-500 font-mono mt-0.5">
-                  BMR: {metrics.bmrCalories} + {isRtl ? 'نشط' : 'Active'}: {metrics.activeCalories}
+                <div className="text-[10px] text-zinc-500 font-mono mt-0.5 inline-flex items-center gap-1.5 flex-wrap">
+                  <span dir="ltr">BMR: {metrics.bmrCalories}</span>
+                  <span>+</span>
+                  <span>{isRtl ? 'نشط' : 'Active'}: <span dir="ltr">{metrics.activeCalories}</span></span>
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <div className="text-end">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="text-end inline-flex items-baseline gap-1" dir="ltr">
                 <span className="text-xl sm:text-2xl font-black font-condensed text-white tabular-nums">
                   {metrics.totalCalories > 0 ? metrics.totalCalories.toLocaleString() : (metrics.activeCalories > 0 ? metrics.activeCalories.toLocaleString() : '--')}
                 </span>
-                <span className="text-xs text-zinc-400 font-normal ml-1">kcal</span>
+                <span className="text-xs text-zinc-400 font-normal">kcal</span>
               </div>
               <ChevronRight className={`w-4 h-4 text-zinc-600 shrink-0 ${isRtl ? 'rotate-180' : ''}`} />
             </div>
@@ -1084,12 +1409,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <div className="text-end">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="text-end inline-flex items-baseline gap-1" dir="ltr">
                 <span className="text-xl sm:text-2xl font-black font-condensed text-white tabular-nums">
                   {metrics.respiratoryRate ?? '--'}
                 </span>
-                <span className="text-xs text-zinc-400 font-normal ml-1">rpm</span>
+                <span className="text-xs text-zinc-400 font-normal">rpm</span>
               </div>
               <ChevronRight className={`w-4 h-4 text-zinc-600 shrink-0 ${isRtl ? 'rotate-180' : ''}`} />
             </div>
@@ -1113,6 +1438,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         preferences={dashboardPrefs}
         onSavePreferences={handleSaveDashboardPrefs}
       />
-    </div>
+    </motion.div>
   );
 };
+
+export const OverviewView = React.memo(OverviewViewComponent);

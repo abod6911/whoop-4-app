@@ -47,12 +47,12 @@ export const HeroVideoBackground: React.FC<{
         </video>
       )}
 
-      {/* Dark vignette overlays matching official WHOOP aesthetics */}
+      {/* Strong dark scrim overlay so background video text never collides with foreground UI */}
       <div
-        className="absolute inset-0 bg-gradient-to-t from-[#0B0D10] via-black/40 to-black/60"
-        style={{ opacity: overlayOpacity }}
+        className="absolute inset-0 bg-[#0B0D10]/88 backdrop-blur-[3px]"
+        style={{ opacity: Math.max(0.82, overlayOpacity) }}
       />
-      <div className="absolute inset-0 bg-radial from-transparent via-[#0B0D10]/40 to-[#0B0D10]" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#0B0D10] via-[#0B0D10]/40 to-[#0B0D10]/80" />
     </div>
   );
 };
@@ -113,7 +113,7 @@ export const WhoopCircularButton: React.FC<{
             <WhoopEmblemIcon size={16} className="absolute w-3 h-3 text-white" />
           </div>
         ) : (
-          <ArrowRight className={`w-6 h-6 stroke-[2.5] transition-transform ${active ? 'translate-x-0.5' : ''}`} />
+          <ArrowRight className={`w-6 h-6 stroke-[2.5] transition-transform rtl:rotate-180 ${active ? 'translate-x-0.5 rtl:-translate-x-0.5' : ''}`} />
         )}
       </button>
     </div>

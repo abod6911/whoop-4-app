@@ -113,7 +113,7 @@ export const AdjustSleepModal: React.FC<AdjustSleepModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center items-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center items-center p-0 sm:p-4 bg-black/90 animate-in fade-in duration-200"
     >
       <div
         onClick={(e) => e.stopPropagation()}

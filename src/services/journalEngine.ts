@@ -175,39 +175,13 @@ export class JournalEngine {
         }
       });
 
-      // If historical data is scarce, provide realistic baseline physiological science correlations
-      if (withScores.length + withoutScores.length < 3) {
-        const scienceBaselines: Record<string, number> = {
-          alcohol: -16,
-          late_meal: -9,
-          screen_in_bed: -7,
-          caffeine_late: -11,
-          hydration_met: 8,
-          magnesium: 10,
-          breathwork: 12,
-          cold_exposure: 7,
-          outdoor_sunlight: 9,
-          sleep_mask: 6,
-          high_protein: 7,
-          stretching: 8,
-        };
-
-        const impact = scienceBaselines[habit.id] || 0;
-        results.push({
-          habitId: habit.id,
-          title: habit.titleEn,
-          impactPercent: impact,
-          withCount: withScores.length,
-          withoutCount: withoutScores.length,
-          avgRecoveryWith: 72 + impact,
-          avgRecoveryWithout: 72,
-          status: impact > 0 ? 'positive' : impact < 0 ? 'negative' : 'neutral',
-        });
+      // Strict Zero-Mock Rule: only compute personal correlation when both YES and NO groups exist and n >= 3
+      if (withScores.length === 0 || withoutScores.length === 0 || (withScores.length + withoutScores.length) < 3) {
         continue;
       }
 
-      const avgWith = withScores.length > 0 ? withScores.reduce((a, b) => a + b, 0) / withScores.length : 70;
-      const avgWithout = withoutScores.length > 0 ? withoutScores.reduce((a, b) => a + b, 0) / withoutScores.length : 70;
+      const avgWith = withScores.reduce((a, b) => a + b, 0) / withScores.length;
+      const avgWithout = withoutScores.reduce((a, b) => a + b, 0) / withoutScores.length;
       const delta = Math.round(avgWith - avgWithout);
 
       let status: 'positive' | 'negative' | 'neutral' = 'neutral';
